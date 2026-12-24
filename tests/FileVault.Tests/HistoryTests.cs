@@ -116,6 +116,19 @@ public class RestoreHistoryTests : HistoryTestBase
     }
 
     [Fact]
+    public async Task Opens_the_main_file_or_its_folder_and_says_when_it_is_missing()
+    {
+        await Store("one", "two");
+        var history = _vault.NewHistory();
+        history.OpenMain(Book, folder: false);
+        history.OpenMain(Book, folder: true);
+        Assert.Equal([Main], _vault.Opener.Opened);
+        Assert.Equal([Main], _vault.Opener.Folders);
+        File.Move(Main, Main + ".away");
+        Assert.Throws<FileNotFoundException>(() => history.OpenMain(Book, folder: false));
+    }
+
+    [Fact]
     public async Task Opens_a_read_only_copy_and_never_the_stored_version()
     {
         await Store("one", "two");

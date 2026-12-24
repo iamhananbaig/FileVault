@@ -75,6 +75,8 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await TestVault.Until(() => popup != first, "the next popup");
             popup.Close(); // Means Later.
             await TestVault.Until(() => main.Queue is [{ State: "Filed" }] && main.Unfiled.Count == 1, "one filed and one waiting");
+            main.Tab = 1;
+            await Task.Delay(300);
             Save(window, "3-filing");
 
             // Edited here, so the popup asks what changed.
@@ -96,7 +98,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await TestVault.Until(() => files.Versions.Count == 2 && files.Versions[0].Changelog.StartsWith("Corrected"), "the history");
             files.SelectedVersion = files.Versions[1];
             files.AskRestoreCommand.Execute(null);
-            window.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 1;
+            window.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 2;
             await Task.Delay(300);
             Save(window, "3b-restore");
             await files.RestoreCommand.ExecuteAsync(null);
@@ -105,10 +107,29 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await files.EditFromCommand.ExecuteAsync(null);
             await TestVault.Until(() => files.Drafts.Count == 1, "the draft");
             Save(window, "3c-draft");
+            await files.ToggleFavouriteCommand.ExecuteAsync(files.Files[0]);
+            Assert.Single(files.Favourites);
+            Assert.Single(files.Recent);
+            files.DepartmentFilter = files.DepartmentChoices.Single(d => d.Name == "Tax");
+            Assert.Contains(files.TypeChoices, t => t.Name == "Reply");
+            files.FromDate = DateTime.Today.AddDays(1);
+            await TestVault.Until(() => files.Files.Count == 0, "the date filter");
+            files.ClearFiltersCommand.Execute(null);
+            await TestVault.Until(() => files.Files.Count == 1, "all files again");
+            files.OpenFileCommand.Execute(files.Files[0].File.RelativePath);
+            Assert.Equal(filed, _vault.Opener.Opened[^1]);
+
+            var reminder = new ReminderWindow(new ReminderViewModel(main));
+            reminder.Show();
+            Save(reminder, "3d-reminder");
+            ((ReminderViewModel)reminder.DataContext!).ShowCommand.Execute(null);
+            Assert.Equal(1, main.Tab);
+            main.DismissCommand.Execute(main.Unfiled[0].Path);
+            await TestVault.Until(() => main.Unfiled.Count == 0, "the dismissed file to go");
             await files.DiscardDraftCommand.ExecuteAsync(files.Drafts[0].Key);
 
             var tabs = window.GetVisualDescendants().OfType<TabControl>().Single();
-            foreach (var (index, name) in new[] { (2, "4-activity"), (3, "5-departments"), (4, "6-settings") })
+            foreach (var (index, name) in new[] { (0, "0-home"), (3, "4-activity"), (4, "5-departments"), (5, "6-settings") })
             {
                 tabs.SelectedIndex = index;
                 await Task.Delay(300);

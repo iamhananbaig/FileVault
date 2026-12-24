@@ -47,6 +47,16 @@ public partial class App : Application
     private static void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
     {
         main.AskRequested += popup => new FilingWindow(popup).Show();
+        main.ReminderRequested += reminder =>
+        {
+            reminder.ShowRequested += () =>
+            {
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                window.Activate();
+            };
+            new ReminderWindow(reminder).Show();
+        };
+        if (OperatingSystem.IsWindows()) AcceptDrops(main, window);
         main.ChangelogRequested += popup => new ChangelogWindow(popup).Show();
 
         // Covers closing the window, and Windows shutting down (P9).
@@ -63,6 +73,16 @@ public partial class App : Application
 
         engine.Start();
         _ = main.ConnectAsync();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void AcceptDrops(MainViewModel main, Window window)
+    {
+        var target = new FileDropTarget(files => _ = main.AcceptDropAsync(files), problem => main.Error = problem);
+        window.Opened += (_, _) =>
+        {
+            if (window.TryGetPlatformHandle() is { } handle) target.Attach(handle.Handle);
+        };
     }
 
     /// <summary>The one place that joins the screens to the Windows-only project.</summary>

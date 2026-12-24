@@ -79,6 +79,33 @@ public sealed class GuardedWriter(VaultPaths paths)
         File.SetAttributes(full, File.GetAttributes(full) | FileAttributes.ReadOnly);
     }
 
+    /// <summary>
+    /// Saves something dropped on the app, such as an Outlook attachment, in Downloads (F6). The name comes
+    /// from another program, so only its last part is used, and an existing file is never replaced.
+    /// </summary>
+    public string SaveDropped(string name, Action<Stream> write)
+    {
+        name = string.Concat(Path.GetFileName(name.Replace('/', '\\')).Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim('.', ' ');
+        if (!VaultPaths.IsDocument(name)) throw new InvalidDataException($"{(name.Length > 0 ? name : "This item")} is not an Excel, Word or PDF file.");
+        CreateDirectory(paths.Downloads);
+        var stem = Path.GetFileNameWithoutExtension(name);
+        stem = stem[..Math.Min(stem.Length, 120)];
+        for (var copy = 1; ; copy++)
+        {
+            var target = Resolve(Path.Combine(paths.Downloads, $"{stem}{(copy > 1 ? $" ({copy})" : "")}{Path.GetExtension(name)}"));
+            if (File.Exists(target)) continue;
+            // The temporary name keeps a half-saved file from being taken for a finished download.
+            var partial = target + PartialSuffix;
+            using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(partial, target, overwrite: false);
+            return target;
+        }
+    }
+
     /// <summary>Moves a filed original out of Downloads or Desktop, and returns its new path.</summary>
     public string MoveToRecovery(string original)
     {

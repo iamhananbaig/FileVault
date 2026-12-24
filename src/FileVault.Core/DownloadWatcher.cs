@@ -2,13 +2,14 @@ namespace FileVault.Core;
 
 public enum SeenState { Asked, Later, Filing, Ignored }
 
-public sealed record SeenFile(string Path, FileStamp Stamp, SeenState State);
+public sealed record SeenFile(string Path, FileStamp Stamp, SeenState State, DateTimeOffset At = default);
 
-/// <summary>Notices finished files in Downloads and Desktop, and asks about each one once (F1).</summary>
+/// <summary>Notices finished files in Downloads and Desktop, asks about each one once (F1), and reminds once a day (F5).</summary>
 public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWorkbookProbe probe, TimeSpan poll, TimeProvider time)
 {
+    // Entries about the watcher itself. A path can never contain "|".
     private const string Baseline = "|baseline|";
-    private static readonly string[] Extensions = [".xlsx", ".xls", ".xlsm", ".docx", ".pdf"];
+    private const string Reminded = "|reminded|";
 
     private readonly RecordFile<SeenFile> _seen = new(paths.SeenRecord, writer, f => f.Path);
     private readonly Dictionary<string, FileStamp> _previous = new(StringComparer.OrdinalIgnoreCase);
@@ -16,17 +17,39 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
     /// <summary>A finished download that has not been asked about.</summary>
     public event Action<string>? Found;
 
+    /// <summary>Raised at most once a day, when files put off before today are still unfiled.</summary>
+    public event Action? ReminderDue;
+
     public event Action? Changed;
 
-    /// <summary>Files still in place that were not filed.</summary>
-    public IReadOnlyList<string> Unfiled => _seen.All
-        .Where(f => f.State is SeenState.Later or SeenState.Asked && File.Exists(f.Path))
-        .Select(f => f.Path).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+    /// <summary>Files still in place that were not filed or dismissed.</summary>
+    public IReadOnlyList<string> Unfiled => Waiting().Select(f => f.Path).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
 
     public void Mark(string path, SeenState state)
     {
-        if (FileStamp.Read(path) is { } stamp) _seen.Save(new SeenFile(path, stamp, state));
+        if (FileStamp.Read(path) is { } stamp) _seen.Save(new SeenFile(path, stamp, state, time.GetUtcNow()));
         Changed?.Invoke();
+    }
+
+    /// <summary>Asks about files dropped on the app. Returns a problem to show, or null.</summary>
+    public string? Accept(IEnumerable<DroppedFile> files)
+    {
+        var problems = new List<string>();
+        foreach (var file in files)
+        {
+            try
+            {
+                var path = file.ExistingPath is { } existing && IsWatched(existing) && VaultPaths.IsDocument(existing)
+                    ? existing : writer.SaveDropped(file.Name, file.WriteTo);
+                Mark(path, SeenState.Asked);
+                Found?.Invoke(path);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                problems.Add(error.Message);
+            }
+        }
+        return problems.Count == 0 ? null : string.Join(" ", problems);
     }
 
     public async Task RunAsync(CancellationToken cancel)
@@ -36,19 +59,37 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
         if (_seen.Find(Baseline) is null)
         {
             // The first run must not ask about everything already there.
-            foreach (var (path, stamp) in Candidates()) _seen.Save(new SeenFile(path, stamp, SeenState.Ignored));
-            _seen.Save(new SeenFile(Baseline, default, SeenState.Ignored));
+            foreach (var (path, stamp) in Candidates())
+                if (_seen.Find(path) is null) _seen.Save(new SeenFile(path, stamp, SeenState.Ignored, time.GetUtcNow()));
+            _seen.Save(new SeenFile(Baseline, default, SeenState.Ignored, time.GetUtcNow()));
         }
         // Asked, but the app closed before an answer: ask again.
         foreach (var file in _seen.All.Where(f => f.State == SeenState.Asked && File.Exists(f.Path))) Found?.Invoke(file.Path);
 
         while (true)
         {
-            try { Check(); }
+            try
+            {
+                Check();
+                Remind();
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             await Task.Delay(poll, time, cancel);
         }
     }
+
+    private void Remind()
+    {
+        var today = Day(time.GetUtcNow());
+        if (_seen.Find(Reminded) is { } last && Day(last.At) >= today) return;
+        if (!Waiting().Any(f => f.State == SeenState.Later && Day(f.At) < today)) return;
+        _seen.Save(new SeenFile(Reminded, default, SeenState.Ignored, time.GetUtcNow()));
+        ReminderDue?.Invoke();
+    }
+
+    private DateTime Day(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).Date;
+
+    private IEnumerable<SeenFile> Waiting() => _seen.All.Where(f => f.State is SeenState.Later or SeenState.Asked && File.Exists(f.Path));
 
     private void Check()
     {
@@ -61,21 +102,24 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
             // Finished means unchanged since the last look, and no longer held by the browser or Excel.
             if (stamp.Size == 0 || !_previous.TryGetValue(path, out var before) || before != stamp) continue;
             if (probe.CheckWorkbook(path) != LockState.Free) continue;
-            _seen.Save(new SeenFile(path, stamp, SeenState.Asked));
+            Mark(path, SeenState.Asked);
             Found?.Invoke(path);
-            Changed?.Invoke();
         }
         _previous.Clear();
         foreach (var (path, stamp) in current) _previous[path] = stamp;
     }
 
+    private bool IsWatched(string path) => Path.GetDirectoryName(path) is { } folder
+        && (folder.Equals(paths.Downloads, StringComparison.OrdinalIgnoreCase) || folder.Equals(paths.Desktop, StringComparison.OrdinalIgnoreCase));
+
     private IEnumerable<(string Path, FileStamp Stamp)> Candidates() =>
         from folder in new[] { paths.Downloads, paths.Desktop }
         from path in Directory.EnumerateFiles(folder)
-        let name = Path.GetFileName(path)
-        where !name.StartsWith("~$", StringComparison.Ordinal)
-            && Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
+        where VaultPaths.IsDocument(path)
         let stamp = FileStamp.Read(path)
         where stamp is not null
         select (path, stamp.Value);
 }
+
+/// <summary>Something dropped on the app. ExistingPath is set when it is a file on disk, not an attachment.</summary>
+public sealed record DroppedFile(string Name, string? ExistingPath, Action<Stream> WriteTo);

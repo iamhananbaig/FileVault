@@ -152,7 +152,16 @@ public sealed class TestProbe : IWorkbookProbe
 public sealed class TestOpener : IFileOpener
 {
     public List<string> Opened { get; } = [];
+    public List<string> Folders { get; } = [];
     public void Open(string path) => Opened.Add(path);
+    public void ShowInFolder(string path) => Folders.Add(path);
+}
+
+/// <summary>The real clock, moved forward when a test needs tomorrow.</summary>
+public sealed class ShiftedTime : TimeProvider
+{
+    public TimeSpan Shift { get; set; }
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Shift;
 }
 
 /// <summary>Follows the same numbering rules as Laravel, in memory.</summary>

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -47,6 +48,8 @@ public partial class DepartmentsViewModel(ApiClient api) : ViewModelBase
 
     public bool HasSelection => Selected is not null;
 
+    public event Action? Loaded;
+
     /// <summary>What the popup offers.</summary>
     public IReadOnlyList<DepartmentInfo> All => _all;
 
@@ -61,6 +64,7 @@ public partial class DepartmentsViewModel(ApiClient api) : ViewModelBase
         _all = await api.DepartmentsAsync(CancellationToken.None);
         Departments = _all.Select(d => new NameRow(d.Id, d.Code, d.Name, d.IsActive)).ToList();
         Selected = Departments.FirstOrDefault(d => d.Id == selected) ?? Departments.FirstOrDefault();
+        Loaded?.Invoke();
     }
 
     [RelayCommand]

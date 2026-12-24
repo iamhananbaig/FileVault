@@ -5,9 +5,9 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 ## Current scope
 
-**Phases 1 (trial), 2 (filing) and 3 (versions) are built.**
+**Phases 1 (trial), 2 (filing), 3 (versions) and 4 (daily use) are built. Phase 5 (cases) is in progress.**
 Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker and MySQL tests (to be done on Linux). Both must pass before any real use.
-Do not build anything from later phases (unfiled reminders, Outlook drag, cases) until the user says so.
+Do not build phase 7 (hearings and appeals) until the pilot, phase 6, has been done.
 
 ## File safety: these rules come first
 
@@ -49,7 +49,7 @@ These rules are about the app and its tests. Source code and build output stay i
 ## Commands
 
 - Build: `dotnet build`
-- Test: `dotnet test`
+- Test: `bash tools/test.sh` runs everything in parallel groups, and works while the app is running. `dotnet test` works too.
 - Tests without Excel: `dotnet test --filter "Needs!=Excel"`
 - Tests marked `Needs=Excel` start the real Excel. The speed test needs Excel to be closed.
 - Tests marked `Needs=Api` start the real API on this PC. They need PHP (Herd, or set `PHP_EXE`) and `composer install` in `api/`.

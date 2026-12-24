@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Document;
 use App\Models\Draft;
+use App\Models\OpenSession;
 use App\Models\Version;
 use App\Services\FilingService;
 use App\Support\Audit;
@@ -20,20 +21,34 @@ class FileController extends Controller
 
     public function __construct(private readonly FilingService $filing) {}
 
-    /** Newest first. `path` finds one file by its place in the vault. `search` also looks in changelogs (V12). */
+    /**
+     * Newest first. `path` finds one file by its place in the vault. `search` also looks in changelogs (V12).
+     * `list` is the user's own recent files or favourites (S1).
+     */
     public function index(Request $request)
     {
         $data = $request->validate([
             'path' => ['nullable', 'string', 'max:400'],
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in([Document::ACTIVE, Document::MISSING])],
+            'list' => ['nullable', Rule::in(['recent', 'favourites'])],
+            'department_id' => ['nullable', 'integer'],
+            'document_type_id' => ['nullable', 'integer'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        $userId = $request->user()->id;
 
-        return Document::query()
+        $query = Document::query()
             ->with(['openSessions' => fn ($q) => $q->active()->with('user')])
+            ->withExists(['favouritedBy as is_favourite' => fn ($q) => $q->whereKey($userId)])
             ->whereNotIn('status', [Document::RESERVED, Document::EXPIRED])
             ->when($data['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($data['path'] ?? null, fn ($q, $path) => $q->whereRaw('lower(relative_path) = ?', [mb_strtolower($path)]))
+            ->when($data['document_type_id'] ?? null, fn ($q, $id) => $q->where('document_type_id', $id))
+            ->when($data['department_id'] ?? null, fn ($q, $id) => $q->whereHas('type', fn ($q) => $q->where('department_id', $id)))
+            ->when($data['from'] ?? null, fn ($q, $date) => $q->whereDate('doc_date', '>=', $date))
+            ->when($data['to'] ?? null, fn ($q, $date) => $q->whereDate('doc_date', '<=', $date))
             ->when($data['search'] ?? null, function ($q, $text) {
                 foreach (preg_split('/\s+/', trim($text)) as $word) {
                     // "!" as the escape character works the same in MySQL and SQLite.
@@ -42,10 +57,37 @@ class FileController extends Controller
                         ->orWhereRaw("subject like ? escape '!'", [$like])
                         ->orWhereHas('versions', fn ($q) => $q->where('status', Version::STORED)->whereRaw("changelog like ? escape '!'", [$like])));
                 }
-            })
-            ->latest('id')->paginate(50)->through(fn (Document $f) => $f->summary() + [
-                'open_by' => $f->openSessions->pluck('user.name')->unique()->values(),
-            ]);
+            });
+
+        match ($data['list'] ?? null) {
+            'favourites' => $query->whereHas('favouritedBy', fn ($q) => $q->whereKey($userId)),
+            // Files this user opened in Excel, filed, or made a version of.
+            'recent' => $query
+                ->addSelect(['used_at' => fn ($q) => $q->selectRaw('max(used_at)')->fromSub(
+                    OpenSession::selectRaw('file_id, opened_at as used_at')->where('user_id', $userId)
+                        ->unionAll(Version::selectRaw('file_id, stored_at as used_at')->where('created_by', $userId)->where('status', Version::STORED)),
+                    'used')->whereColumn('used.file_id', 'files.id')])
+                ->where(fn ($q) => $q
+                    ->whereHas('openSessions', fn ($q) => $q->where('user_id', $userId))
+                    ->orWhereHas('versions', fn ($q) => $q->where('created_by', $userId)->where('status', Version::STORED)))
+                ->orderByDesc('used_at'),
+            default => null,
+        };
+
+        return $query->latest('id')->paginate(50)->through(fn (Document $f) => $f->summary() + [
+            'is_favourite' => (bool) $f->is_favourite,
+            'open_by' => $f->openSessions->pluck('user.name')->unique()->values(),
+        ]);
+    }
+
+    public function favourite(Request $request, Document $file): JsonResponse
+    {
+        $data = $request->validate(['favourite' => ['required', 'boolean']]);
+        $data['favourite']
+            ? $request->user()->favourites()->syncWithoutDetaching([$file->id => ['created_at' => now()]])
+            : $request->user()->favourites()->detach($file->id);
+
+        return response()->json(null, 204);
     }
 
     /** Reserves the name, the folder and version 1. */

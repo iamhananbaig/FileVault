@@ -14,9 +14,14 @@ public sealed record VaultFileRow(FileInfoRow File)
 {
     public string Name => Path.GetFileName(File.RelativePath);
     public string Folder => Path.GetDirectoryName(File.RelativePath)!.Replace('\\', '/');
+    public string Star => File.IsFavourite ? "★" : "☆";
+    public string StarHint => File.IsFavourite ? "Remove from favourites" : "Add to favourites";
     public string Status => File.Status == "missing" ? "Missing"
         : File.OpenBy.Count > 0 ? $"Open: {string.Join(", ", File.OpenBy)}" : $"Version {File.CurrentVersion}";
 }
+
+/// <summary>A choice in a filter. No Id means everything.</summary>
+public sealed record FilterChoice(long? Id, string Name);
 
 public sealed record VersionRow(VersionInfo Version)
 {
@@ -30,11 +35,38 @@ public sealed record DraftRow(Guid Key, string Text, string? Message, bool CanAc
 /// <summary>Finds filed documents and works with their versions (V5 to V12).</summary>
 public partial class FilesViewModel : ViewModelBase
 {
+    private static readonly FilterChoice AnyDepartment = new(null, "All departments");
+    private static readonly FilterChoice AnyType = new(null, "All types");
     private readonly VaultEngine _engine;
+    private readonly DepartmentsViewModel _departments;
     private int _searchNumber;
     private bool _reloading;
 
-    public FilesViewModel(VaultEngine engine) => _engine = engine;
+    public FilesViewModel(VaultEngine engine, DepartmentsViewModel departments) => (_engine, _departments) = (engine, departments);
+
+    [ObservableProperty]
+    public partial IReadOnlyList<VaultFileRow> Recent { get; set; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<VaultFileRow> Favourites { get; set; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<FilterChoice> DepartmentChoices { get; set; } = [AnyDepartment];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<FilterChoice> TypeChoices { get; set; } = [AnyType];
+
+    [ObservableProperty]
+    public partial FilterChoice? DepartmentFilter { get; set; } = AnyDepartment;
+
+    [ObservableProperty]
+    public partial FilterChoice? TypeFilter { get; set; } = AnyType;
+
+    [ObservableProperty]
+    public partial DateTime? FromDate { get; set; }
+
+    [ObservableProperty]
+    public partial DateTime? ToDate { get; set; }
 
     [ObservableProperty]
     public partial string Search { get; set; } = "";
@@ -75,6 +107,49 @@ public partial class FilesViewModel : ViewModelBase
 
     partial void OnSearchChanged(string value) => _ = SearchSoonAsync();
 
+    partial void OnDepartmentFilterChanged(FilterChoice? value)
+    {
+        // Types belong to a department, so they are offered once one is chosen.
+        TypeChoices = [AnyType, .. _departments.All.FirstOrDefault(d => d.Id == value?.Id)?.Types.Select(t => new FilterChoice(t.Id, t.Name)) ?? []];
+        TypeFilter = AnyType;
+        _ = SearchSoonAsync();
+    }
+
+    partial void OnTypeFilterChanged(FilterChoice? value) => _ = SearchSoonAsync();
+    partial void OnFromDateChanged(DateTime? value) => _ = SearchSoonAsync();
+    partial void OnToDateChanged(DateTime? value) => _ = SearchSoonAsync();
+
+    /// <summary>Called when the departments were loaded or changed.</summary>
+    public void RefreshChoices()
+    {
+        List<FilterChoice> choices = [AnyDepartment, .. _departments.All.Select(d => new FilterChoice(d.Id, d.Name))];
+        if (choices.SequenceEqual(DepartmentChoices)) return; // Replacing the list would clear the filters.
+        var id = DepartmentFilter?.Id;
+        DepartmentChoices = choices;
+        DepartmentFilter = DepartmentChoices.FirstOrDefault(d => d.Id == id) ?? AnyDepartment;
+    }
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        Search = "";
+        DepartmentFilter = AnyDepartment;
+        (FromDate, ToDate) = (null, null);
+    }
+
+    [RelayCommand]
+    private Task OpenFileAsync(string path) => ActAsync(null, () => { _engine.History.OpenMain(path, folder: false); return Task.CompletedTask; });
+
+    [RelayCommand]
+    private Task ShowFolderAsync(string path) => ActAsync(null, () => { _engine.History.OpenMain(path, folder: true); return Task.CompletedTask; });
+
+    [RelayCommand]
+    private Task ToggleFavouriteAsync(VaultFileRow row) => ActAsync(null, async () =>
+    {
+        await _engine.Api.SetFavouriteAsync(row.File.Id, !row.File.IsFavourite, CancellationToken.None);
+        await LoadAsync();
+    });
+
     partial void OnSelectedChanged(VaultFileRow? value)
     {
         if (_reloading) return;
@@ -95,11 +170,17 @@ public partial class FilesViewModel : ViewModelBase
         try
         {
             var number = ++_searchNumber;
-            var files = await _engine.Api.FilesAsync(Search, false, CancellationToken.None);
-            var missing = await _engine.Api.FilesAsync(null, true, CancellationToken.None);
+            var files = await _engine.Api.FilesAsync(new FileQuery(Search, DepartmentId: DepartmentFilter?.Id, TypeId: TypeFilter?.Id,
+                From: FromDate is { } from ? DateOnly.FromDateTime(from) : null, To: ToDate is { } to ? DateOnly.FromDateTime(to) : null), CancellationToken.None);
+            var missing = await _engine.Api.FilesAsync(new FileQuery(MissingOnly: true), CancellationToken.None);
+            var recent = await _engine.Api.FilesAsync(new FileQuery(List: "recent"), CancellationToken.None);
+            var favourites = await _engine.Api.FilesAsync(new FileQuery(List: "favourites"), CancellationToken.None);
             if (number != _searchNumber) return; // A newer search is on its way.
             MissingText = missing.Count == 0 ? null
                 : $"Missing from the vault: {string.Join(", ", missing.Take(3).Select(f => Path.GetFileName(f.RelativePath)))}{(missing.Count > 3 ? $" and {missing.Count - 3} more" : "")}. Restore the last version to bring a file back.";
+
+            Recent = recent.Take(20).Select(f => new VaultFileRow(f)).ToList();
+            Favourites = favourites.Select(f => new VaultFileRow(f)).ToList();
 
             var (file, version) = (Selected?.File.Id, SelectedVersion?.Version.Id);
             var text = ChangelogText;

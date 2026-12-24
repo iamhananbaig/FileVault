@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
@@ -26,6 +27,12 @@ class User extends Authenticatable
             'password_changed_at' => 'datetime',
             'last_login_at' => 'datetime',
         ];
+    }
+
+    /** Each user has their own list (S1). */
+    public function favourites(): BelongsToMany
+    {
+        return $this->belongsToMany(Document::class, 'favourites', 'user_id', 'file_id');
     }
 
     public function refreshTokens(): HasMany

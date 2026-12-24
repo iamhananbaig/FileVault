@@ -33,4 +33,7 @@ public interface ISpeedProbe
 public interface IFileOpener
 {
     void Open(string path);
+
+    /// <summary>Opens the folder in File Explorer with the file selected.</summary>
+    void ShowInFolder(string path);
 }

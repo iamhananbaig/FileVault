@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -37,7 +38,11 @@ public sealed record DeviceInfo(long Id, string Name, bool IsActive);
 
 public sealed record SettingsInfo(long? BackupDeviceId, string BackupTime, DateTimeOffset? LastBackupAt);
 
-public sealed record FileInfoRow(long Id, string RelativePath, string Subject, string Status, int CurrentVersion, IReadOnlyList<string> OpenBy);
+/// <summary>What to look for (S1, S2). List is "recent" or "favourites" for the user's own lists.</summary>
+public sealed record FileQuery(string? Search = null, string? List = null, bool MissingOnly = false, long? DepartmentId = null,
+    long? TypeId = null, DateOnly? From = null, DateOnly? To = null);
+
+public sealed record FileInfoRow(long Id, string RelativePath, string Subject, string Status, int CurrentVersion, bool IsFavourite, IReadOnlyList<string> OpenBy);
 
 public sealed record BackupInfo(long Id, string FileName, string Sha256, long Size, string Status);
 
@@ -213,9 +218,20 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         SendAsync<object>(HttpMethod.Put, "sessions", new { paths = relativePaths }, cancel);
 
     /// <summary>The newest 50 files that match, from Laravel rather than by listing the share (P7).</summary>
-    public async Task<IReadOnlyList<FileInfoRow>> FilesAsync(string? search, bool missingOnly, CancellationToken cancel) =>
-        (await SendAsync<FilePage>(HttpMethod.Get,
-            $"files?search={Uri.EscapeDataString(search ?? "")}{(missingOnly ? "&status=missing" : "")}", null, cancel))!.Data;
+    public async Task<IReadOnlyList<FileInfoRow>> FilesAsync(FileQuery query, CancellationToken cancel)
+    {
+        var parts = new (string Name, string? Value)[]
+        {
+            ("search", query.Search), ("list", query.List), ("status", query.MissingOnly ? "missing" : null),
+            ("department_id", query.DepartmentId?.ToString()), ("document_type_id", query.TypeId?.ToString()),
+            ("from", query.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("to", query.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        };
+        var text = string.Join('&', parts.Where(p => !string.IsNullOrWhiteSpace(p.Value)).Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value!)}"));
+        return (await SendAsync<FilePage>(HttpMethod.Get, "files?" + text, null, cancel))!.Data;
+    }
+
+    public Task SetFavouriteAsync(long fileId, bool favourite, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Put, $"files/{fileId}/favourite", new { favourite }, cancel);
 
     public async Task<IReadOnlyList<VersionInfo>> VersionsAsync(long fileId, CancellationToken cancel) =>
         (await SendAsync<List<VersionInfo>>(HttpMethod.Get, $"files/{fileId}/versions", null, cancel))!;

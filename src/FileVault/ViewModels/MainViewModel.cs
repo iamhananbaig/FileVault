@@ -33,7 +33,8 @@ public partial class MainViewModel : ViewModelBase
         _engine = engine;
         SignIn = new SignInViewModel(engine);
         Departments = new DepartmentsViewModel(engine.Api);
-        Files = new FilesViewModel(engine);
+        Files = new FilesViewModel(engine, Departments);
+        Departments.Loaded += Files.RefreshChoices;
         Settings = new SettingsViewModel(engine);
         engine.Queue.Changed += RequestRefresh;
         engine.Downloads.Changed += RequestRefresh;
@@ -46,6 +47,7 @@ public partial class MainViewModel : ViewModelBase
         engine.History.Stored += version => OnScreen(() => AskChangelog(version));
         engine.Faulted += RequestRefresh;
         engine.Api.Changed += () => OnScreen(() => _ = SessionChangedAsync());
+        engine.Downloads.ReminderDue += () => OnScreen(() => ReminderRequested?.Invoke(new ReminderViewModel(this)));
         engine.Downloads.Found += path => OnScreen(() =>
         {
             _toAsk.Enqueue(path);
@@ -58,6 +60,8 @@ public partial class MainViewModel : ViewModelBase
     public event Action<FilingViewModel>? AskRequested;
 
     public event Action<ChangelogViewModel>? ChangelogRequested;
+
+    public event Action<ReminderViewModel>? ReminderRequested;
 
     /// <summary>Raised when the user chose to close although files are waiting.</summary>
     public event Action? CloseConfirmed;
@@ -80,6 +84,9 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowSignIn), nameof(IsReady), nameof(IsAdmin))]
     public partial UserInfo? User { get; set; }
+
+    [ObservableProperty]
+    public partial int Tab { get; set; }
 
     [ObservableProperty]
     public partial string VersionStatus { get; set; } = "";
@@ -157,6 +164,13 @@ public partial class MainViewModel : ViewModelBase
 
     [RelayCommand]
     private void Retry(Guid id) => _engine!.Queue.TryAgain(id);
+
+    /// <summary>Takes files dropped on the window. Saving them happens off the screen's thread.</summary>
+    public async Task AcceptDropAsync(IReadOnlyList<DroppedFile> files) => Error = await Task.Run(() => _engine!.Downloads.Accept(files));
+
+    /// <summary>Leaves the file where it is, but takes it off the list (F5).</summary>
+    [RelayCommand]
+    private void Dismiss(string path) => _engine!.Downloads.Mark(path, SeenState.Ignored);
 
     [RelayCommand]
     private void FileNow(string path)

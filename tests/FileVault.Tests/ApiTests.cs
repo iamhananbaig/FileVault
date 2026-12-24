@@ -232,7 +232,7 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         File.WriteAllText(main, "two");
         await TestVault.Until(() => engine.Versions.Files is [{ State: WatchState.Closed, Version: 2 }], "version 2");
 
-        var row = (await engine.Api.FilesAsync("history", false, default)).Single(f => f.RelativePath == relative);
+        var row = (await engine.Api.FilesAsync(new FileQuery("history"), default)).Single(f => f.RelativePath == relative);
         var versions = await engine.Api.VersionsAsync(row.Id, default);
         _network.LoseNext = "/restore";
         await Assert.ThrowsAsync<ApiException>(() => engine.History.RestoreAsync(relative, versions[1], default));
@@ -250,7 +250,13 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         Assert.Equal((restored + 1, 2), (versions[0].VersionNo, versions[0].BasedOn!.Value));
         Assert.Equal((1, "Restored from 1", "Test Admin"), (versions[1].RestoredFrom!.Value, versions[1].Changelog, versions[1].UserName));
         await engine.Api.SetChangelogAsync(versions[0].Id, "Corrected input tax", default);
-        Assert.Single(await engine.Api.FilesAsync("corrected input", false, default));
+        Assert.Single(await engine.Api.FilesAsync(new FileQuery("corrected input"), default));
+        await engine.Api.SetFavouriteAsync(row.Id, true, default);
+        Assert.True(Assert.Single(await engine.Api.FilesAsync(new FileQuery(List: "favourites"), default)).IsFavourite);
+        Assert.Contains(await engine.Api.FilesAsync(new FileQuery(List: "recent"), default), f => f.Id == row.Id);
+        var day = new DateOnly(2026, 12, 23);
+        Assert.Contains(await engine.Api.FilesAsync(new FileQuery(TypeId: await ReplyType(engine.Api), From: day, To: day), default), f => f.Id == row.Id);
+        Assert.Empty(await engine.Api.FilesAsync(new FileQuery("history", From: day.AddDays(1)), default));
         Assert.Null(engine.Fault);
     }
 

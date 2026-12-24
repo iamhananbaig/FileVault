@@ -62,6 +62,15 @@ public sealed class HistoryService(
         }
     }
 
+    /// <summary>Opens the main file, or its folder (S3). Never a history copy.</summary>
+    public void OpenMain(string main, bool folder)
+    {
+        var path = paths.FromRelative(main);
+        if (!File.Exists(path)) throw new FileNotFoundException("The file is not in its place in the vault. Restore its last version to bring it back.");
+        if (folder) opener.ShowInFolder(path);
+        else opener.Open(path);
+    }
+
     /// <summary>Makes an older version the main file again, as a new version (V6, V7). Returns the new number.</summary>
     public async Task<int> RestoreAsync(string main, VersionInfo version, CancellationToken cancel)
     {

@@ -16,6 +16,22 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
+    <Window.Resources>
+        <!-- A file with its star, Open and Show in folder -->
+        <DataTemplate x:Key="FileButtons" x:DataType="vm:VaultFileRow">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
+                <Button Grid.RowSpan="2" Margin="0,0,8,0" Content="{Binding Star}" ToolTip.Tip="{Binding StarHint}" AutomationProperties.Name="{Binding StarHint}" CommandParameter="{Binding}"
+                        Command="{Binding #Root.((vm:MainViewModel)DataContext).Files.ToggleFavouriteCommand}" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="quiet" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"><Run Text="{Binding Folder, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Status, Mode=OneWay}" /></TextBlock>
+                <Button Grid.RowSpan="2" Grid.Column="2" Margin="8,0,0,0" Content="Open" CommandParameter="{Binding File.RelativePath}"
+                        Command="{Binding #Root.((vm:MainViewModel)DataContext).Files.OpenFileCommand}" />
+                <Button Grid.RowSpan="2" Grid.Column="3" Margin="8,0,0,0" Content="Folder" ToolTip.Tip="Show in File Explorer" CommandParameter="{Binding File.RelativePath}"
+                        Command="{Binding #Root.((vm:MainViewModel)DataContext).Files.ShowFolderCommand}" />
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
     <Window.Styles>
         <Style Selector="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -95,20 +111,40 @@
                     <Button Grid.Column="2" Content="Sign out" Command="{Binding SignOutCommand}" />
                 </Grid>
 
-                <TabControl>
+                <TabControl SelectedIndex="{Binding Tab}">
+                    <TabItem Header="Home">
+                        <Grid DataContext="{Binding Files}" x:DataType="vm:FilesViewModel" x:Name="HomePage" RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,24,*">
+                            <TextBlock Grid.ColumnSpan="3" Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <TextBlock Grid.Row="1" Classes="heading" Text="Recent files" />
+                            <Panel Grid.Row="2">
+                                <TextBlock Classes="quiet" Text="Files you file or open will show here." IsVisible="{Binding !Recent.Count}" />
+                                <ListBox ItemsSource="{Binding Recent}" ItemTemplate="{StaticResource FileButtons}" IsVisible="{Binding !!Recent.Count}" />
+                            </Panel>
+                            <TextBlock Grid.Row="1" Grid.Column="2" Classes="heading" Text="Favourites" />
+                            <Panel Grid.Row="2" Grid.Column="2">
+                                <TextBlock Classes="quiet" Text="Press the star beside a file to keep it here." IsVisible="{Binding !Favourites.Count}" />
+                                <ListBox ItemsSource="{Binding Favourites}" ItemTemplate="{StaticResource FileButtons}" IsVisible="{Binding !!Favourites.Count}" />
+                            </Panel>
+                        </Grid>
+                    </TabItem>
+
                     <TabItem Header="Filing">
                         <Grid RowDefinitions="Auto,*,Auto,2*">
                             <TextBlock Classes="heading" Text="Not filed yet" />
                             <Panel Grid.Row="1">
-                                <TextBlock Classes="quiet" Text="Nothing is waiting in Downloads or Desktop." IsVisible="{Binding !Unfiled.Count}" />
+                                <TextBlock Classes="quiet" Text="Nothing is waiting in Downloads or Desktop. You can also drop files or Outlook attachments on this window." IsVisible="{Binding !Unfiled.Count}" />
                                 <ListBox ItemsSource="{Binding Unfiled}" IsVisible="{Binding !!Unfiled.Count}">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="vm:UnfiledRow">
                                             <Grid ColumnDefinitions="*,120,Auto">
                                                 <TextBlock VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Folder}" />
-                                                <Button Grid.Column="2" Content="File…" CommandParameter="{Binding Path}"
-                                                        Command="{Binding #Root.((vm:MainViewModel)DataContext).FileNowCommand}" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                                                    <Button Content="File…" CommandParameter="{Binding Path}"
+                                                            Command="{Binding #Root.((vm:MainViewModel)DataContext).FileNowCommand}" />
+                                                    <Button Content="Dismiss" ToolTip.Tip="Leave the file where it is and stop reminding" CommandParameter="{Binding Path}"
+                                                            Command="{Binding #Root.((vm:MainViewModel)DataContext).DismissCommand}" />
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
@@ -161,20 +197,25 @@
                                 </ItemsControl>
                             </StackPanel>
 
-                            <TextBox Grid.Row="1" Margin="0,12,0,8" Text="{Binding Search}" PlaceholderText="Search names, subjects and changelogs" AutomationProperties.Name="Search files" />
+                            <StackPanel Grid.Row="1" Margin="0,12,0,8" Spacing="8">
+                                <TextBox Text="{Binding Search}" PlaceholderText="Search names, subjects and changelogs" AutomationProperties.Name="Search files" />
+                                <Grid ColumnDefinitions="*,8,*">
+                                    <ComboBox ItemsSource="{Binding DepartmentChoices}" SelectedItem="{Binding DepartmentFilter}" HorizontalAlignment="Stretch" AutomationProperties.Name="Department">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:FilterChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <ComboBox Grid.Column="2" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding TypeFilter}" HorizontalAlignment="Stretch" AutomationProperties.Name="Type">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:FilterChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,8,*,8,Auto">
+                                    <CalendarDatePicker SelectedDate="{Binding FromDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" PlaceholderText="From date" HorizontalAlignment="Stretch" AutomationProperties.Name="From date" />
+                                    <CalendarDatePicker Grid.Column="2" SelectedDate="{Binding ToDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" PlaceholderText="To date" HorizontalAlignment="Stretch" AutomationProperties.Name="To date" />
+                                    <Button Grid.Column="4" Content="Clear" Command="{Binding ClearFiltersCommand}" />
+                                </Grid>
+                            </StackPanel>
                             <Panel Grid.Row="2">
                                 <TextBlock Classes="quiet" Text="No filed documents match." IsVisible="{Binding !Files.Count}" />
-                                <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:VaultFileRow">
-                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                                                <TextBlock Grid.Row="1" Classes="quiet" Text="{Binding Folder}" />
-                                                <TextBlock Grid.Column="1" Grid.RowSpan="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Status}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
+                                <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}" ItemTemplate="{StaticResource FileButtons}" />
                             </Panel>
 
                             <TextBlock Grid.Row="1" Grid.Column="2" Classes="heading" Text="{Binding Selected.Name, FallbackValue='Choose a file to see its versions'}" TextTrimming="CharacterEllipsis" />

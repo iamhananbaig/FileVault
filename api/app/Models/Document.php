@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** A filed document (the `files` table). Paths are relative to the vault folder, with forward slashes. */
@@ -41,6 +42,11 @@ class Document extends Model
     public function openSessions(): HasMany
     {
         return $this->hasMany(OpenSession::class, 'file_id');
+    }
+
+    public function favouritedBy(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'favourites', 'file_id', 'user_id');
     }
 
     public function drafts(): HasMany

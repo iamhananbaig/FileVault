@@ -27,6 +27,7 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/files', [FileController::class, 'store']);
         Route::get('/files/{file}/versions', [FileController::class, 'versions']);
         Route::post('/files/{file}/versions', [FileController::class, 'storeVersion']);
+        Route::put('/files/{file}/favourite', [FileController::class, 'favourite']);
         Route::post('/files/{file}/restore', [FileController::class, 'restore']);
         Route::post('/files/{file}/drafts', [FileController::class, 'startDraft']);
         Route::post('/files/presence', [FileController::class, 'presence']);
