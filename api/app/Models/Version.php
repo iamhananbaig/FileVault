@@ -22,7 +22,7 @@ class Version extends Model
         return [
             'version_no' => 'integer', 'size' => 'integer', 'file_id' => 'integer', 'created_by' => 'integer', 'device_id' => 'integer',
             'restored_from' => 'integer', 'based_on' => 'integer', 'draft_id' => 'integer',
-            'stored_at' => 'datetime', 'changelog_at' => 'datetime',
+            'edited_here' => 'boolean', 'stored_at' => 'datetime', 'changelog_at' => 'datetime',
         ];
     }
 

@@ -2,9 +2,11 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\CaseController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DocumentTypeController;
+use App\Http\Controllers\Api\DueDateController;
 use App\Http\Controllers\Api\FileController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\SettingController;
@@ -27,6 +29,25 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/files', [FileController::class, 'store']);
         Route::get('/files/{file}/versions', [FileController::class, 'versions']);
         Route::post('/files/{file}/versions', [FileController::class, 'storeVersion']);
+        Route::put('/files/{file}/final', [FileController::class, 'final']);
+
+        Route::apiResource('cases', CaseController::class)->only(['index', 'show', 'store', 'update']);
+        Route::post('/cases/{case}/rounds', [CaseController::class, 'startRound']);
+        Route::post('/cases/{case}/files', [CaseController::class, 'addFiles']);
+        Route::patch('/case-files/{caseFile}', [CaseController::class, 'moveFile']);
+        Route::delete('/case-files/{caseFile}', [CaseController::class, 'removeFile']);
+        Route::post('/rounds/{round}/submit', [CaseController::class, 'submit']);
+        Route::get('/rounds/{round}/submission', [CaseController::class, 'submission']);
+        Route::post('/rounds/{round}/annexes', [CaseController::class, 'addAnnexes']);
+        Route::put('/rounds/{round}/annexes', [CaseController::class, 'orderAnnexes']);
+        Route::patch('/annexes/{annex}', [CaseController::class, 'renameAnnex']);
+        Route::delete('/annexes/{annex}', [CaseController::class, 'removeAnnex']);
+
+        Route::apiResource('due-dates', DueDateController::class)->only(['index', 'store', 'update']);
+        Route::get('/notices', [DueDateController::class, 'notices']);
+        Route::post('/notices/seen', [DueDateController::class, 'seen']);
+        Route::get('/people', [DueDateController::class, 'people']);
+
         Route::put('/files/{file}/favourite', [FileController::class, 'favourite']);
         Route::post('/files/{file}/restore', [FileController::class, 'restore']);
         Route::post('/files/{file}/drafts', [FileController::class, 'startDraft']);

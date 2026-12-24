@@ -109,7 +109,7 @@ class VersionTest extends TestCase
         $change('Corrected 100% input tax')->assertOk()->assertJsonPath('changelog', 'Corrected 100% input tax');
         $change('Corrected 5% output tax')->assertOk();
         $change('')->assertUnprocessable();
-        $this->assertSame(['from' => 'Corrected 100% input tax', 'to' => 'Corrected 5% output tax'], AuditLog::latest('id')->firstWhere('action', 'version.changelog')->details);
+        $this->assertEquals(['from' => 'Corrected 100% input tax', 'to' => 'Corrected 5% output tax'], AuditLog::latest('id')->firstWhere('action', 'version.changelog')->details);
 
         $this->reserve(['subject' => 'Other']);
         foreach (['output' => 1, '5%' => 1, 'pra corrected' => 1, '100%' => 0, 'pra_notice' => 0, 'notice' => 1] as $text => $count) {

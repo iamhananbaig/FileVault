@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CaseFile;
 use App\Models\Document;
 use App\Models\Draft;
 use App\Models\OpenSession;
 use App\Models\Version;
+use App\Services\CaseService;
 use App\Services\FilingService;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
@@ -55,6 +57,8 @@ class FileController extends Controller
                     $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
                     $q->where(fn ($q) => $q->whereRaw("relative_path like ? escape '!'", [$like])
                         ->orWhereRaw("subject like ? escape '!'", [$like])
+                        ->orWhereHas('cases', fn ($q) => $q->where(fn ($q) => $q->whereRaw("title like ? escape '!'", [$like])
+                            ->orWhereRaw("short_code like ? escape '!'", [$like])->orWhereRaw("reference_no like ? escape '!'", [$like])))
                         ->orWhereHas('versions', fn ($q) => $q->where('status', Version::STORED)->whereRaw("changelog like ? escape '!'", [$like])));
                 }
             });
@@ -98,8 +102,16 @@ class FileController extends Controller
             'request_key' => ['required', 'uuid'],
             'document_type_id' => ['required', 'integer', 'exists:document_types,id'],
             'doc_date' => ['required', 'date_format:Y-m-d'],
-            'subject' => ['required', 'string', 'max:200'],
+            'subject' => ['required_without:case', 'nullable', 'string', 'max:200'],
             'extension' => ['required', Rule::in(config('vault.extensions'))],
+            'case' => ['nullable', 'array'],
+            'case.label' => ['required_with:case', Rule::in(CaseFile::LABELS)],
+            'case.case_id' => ['nullable', 'integer', 'exists:cases,id'],
+            'case.round_id' => ['nullable', 'integer'],
+            'case.new_case' => ['nullable', 'array'],
+            'case.new_round' => ['nullable', 'array'],
+            ...($request->input('case.new_case') ? $this->nested('case.new_case', CaseController::DETAILS) : ['case.case_id' => ['required_with:case', 'integer', 'exists:cases,id']]),
+            ...($request->input('case.new_round') ? $this->nested('case.new_round', CaseController::ROUND) : []),
         ]);
         $file = $this->filing->reserveFile($data, $request->user()->id);
 
@@ -107,6 +119,26 @@ class FileController extends Controller
             'file' => $file->summary(),
             'version' => $file->versions()->where('version_no', 1)->firstOrFail()->summary(),
         ], $file->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /**  array<string, mixed> */
+    private function nested(string $prefix, array $rules): array
+    {
+        return collect($rules)->mapWithKeys(fn ($rule, $key) => ["{$prefix}.{$key}" => $rule])->all();
+    }
+
+    /** Marks the current version as Final, or takes the mark away (C1). */
+    public function final(Request $request, Document $file, CaseService $cases): array
+    {
+        $final = $request->validate(['final' => ['required', 'boolean']])['final'];
+
+        return DB::transaction(function () use ($request, $file, $cases, $final) {
+            $file = Document::whereKey($file->id)->lockForUpdate()->firstOrFail();
+            abort_if($file->current_version === 0, 422, 'This file is not stored yet.');
+            $cases->setFinal($file, $final, $request->user()->id);
+
+            return $file->summary();
+        });
     }
 
     public function versions(Document $file): Collection
@@ -121,6 +153,7 @@ class FileController extends Controller
             'request_key' => ['required', 'uuid'],
             'sha256' => self::SHA256,
             'draft_id' => ['nullable', 'integer'],
+            'edited_here' => ['sometimes', 'boolean'],
         ]);
         $version = $this->filing->reserveVersion($file, $data, $request->user()->id, $request->attributes->get('device'));
 

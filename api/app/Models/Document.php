@@ -26,7 +26,7 @@ class Document extends Model
 
     protected function casts(): array
     {
-        return ['current_version' => 'integer', 'created_by' => 'integer'];
+        return ['current_version' => 'integer', 'created_by' => 'integer', 'final_version' => 'integer', 'document_type_id' => 'integer', 'final_at' => 'datetime'];
     }
 
     public function type(): BelongsTo
@@ -37,6 +37,11 @@ class Document extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(Version::class, 'file_id');
+    }
+
+    public function cases(): BelongsToMany
+    {
+        return $this->belongsToMany(CaseRecord::class, 'case_file', 'file_id', 'case_id');
     }
 
     public function openSessions(): HasMany
@@ -65,6 +70,7 @@ class Document extends Model
             'relative_path' => $this->relative_path,
             'status' => $this->status,
             'current_version' => $this->current_version,
+            'final_version' => $this->final_version,
         ];
     }
 }

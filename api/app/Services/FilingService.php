@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\StoredElsewhereException;
+use App\Models\Alert;
 use App\Models\Department;
 use App\Models\Device;
 use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Draft;
+use App\Models\User;
 use App\Models\Version;
 use App\Support\Audit;
 use App\Support\VaultName;
@@ -20,6 +22,8 @@ use Illuminate\Support\Facades\DB;
  */
 class FilingService
 {
+    public function __construct(private readonly CaseService $cases) {}
+
     /** @param  array{request_key: string, document_type_id: int, doc_date: string, subject: string, extension: string}  $data */
     public function reserveFile(array $data, int $userId): Document
     {
@@ -37,7 +41,12 @@ class FilingService
             if (! $department->is_active || ! $type->is_active) {
                 throw new BusinessRuleException('This department or type is switched off.');
             }
-            $subject = VaultName::clean($data['subject']);
+            // The file, its case and its round are saved together or not at all.
+            [$case, $round] = isset($data['case']) ? $this->cases->resolve($data['case'], $userId) : [null, null];
+            $subject = VaultName::clean((string) ($data['subject'] ?? ''));
+            if ($case) {
+                $subject = implode('-', array_filter([$case->short_code, $round ? "R{$round->round_no}" : null, $subject ?: null]));
+            }
             if ($subject === '') {
                 throw new BusinessRuleException('Enter a subject with letters or numbers.', ['subject' => ['Enter a subject with letters or numbers.']]);
             }
@@ -51,12 +60,15 @@ class FilingService
             $file = Document::create([
                 'request_key' => $data['request_key'],
                 'document_type_id' => $type->id,
-                'subject' => trim($data['subject']),
+                'subject' => trim((string) ($data['subject'] ?? '')) ?: $subject,
                 'doc_date' => $data['doc_date'],
                 'relative_path' => $path,
                 'created_by' => $userId,
             ]);
             $this->addVersion($file, 1, $data['request_key'], $userId, ['changelog' => 'First version']);
+            if ($case) {
+                $this->cases->attach($case, $round, $file, $data['case']['label']);
+            }
             Audit::log('file.reserved', "Reserved {$path}", $file);
 
             return $file;
@@ -66,7 +78,7 @@ class FilingService
     /**
      * Reserves the next number for changed content, or for a finished draft.
      *
-     * @param  array{request_key: string, sha256: string, draft_id?: ?int}  $data
+     * @param  array{request_key: string, sha256: string, draft_id?: ?int, edited_here?: bool}  $data
      */
     public function reserveVersion(Document $file, array $data, int $userId, Device $device): Version
     {
@@ -80,7 +92,7 @@ class FilingService
                 return $existing;
             }
 
-            $extra = ['expected_sha256' => $data['sha256'], 'device_id' => $device->id];
+            $extra = ['expected_sha256' => $data['sha256'], 'device_id' => $device->id, 'edited_here' => $data['edited_here'] ?? true];
             if ($draftId = $data['draft_id'] ?? null) {
                 $draft = $file->drafts()->whereKey($draftId)->where('status', Draft::OPEN)->first()
                     ?? throw new BusinessRuleException('This draft is no longer open.');
@@ -164,6 +176,9 @@ class FilingService
                 'status' => in_array($file->status, [Document::RESERVED, Document::EXPIRED, Document::MISSING], true) ? Document::ACTIVE : $file->status,
                 'current_version' => max($file->current_version, $version->version_no),
             ]);
+            if ($file->final_version !== null && $version->version_no > $file->final_version) {
+                $this->alertFinalChanged($file, $version);
+            }
             if ($version->draft_id) {
                 Draft::whereKey($version->draft_id)->update(['status' => Draft::FINISHED]);
             }
@@ -171,6 +186,16 @@ class FilingService
 
             return $version;
         }, 3);
+    }
+
+    /** Tells everyone, including whoever changed it (C2). */
+    private function alertFinalChanged(Document $file, Version $version): void
+    {
+        $who = $version->edited_here ? "by {$version->creator->name}" : 'outside File Vault, so who did it is not known';
+        $message = basename($file->relative_path)." is Final, but was changed {$who}. Version {$file->final_version} was the Final one. The change is version {$version->version_no}.";
+        foreach (User::where('is_active', true)->pluck('id') as $userId) {
+            Alert::create(['user_id' => $userId, 'file_id' => $file->id, 'message' => $message]);
+        }
     }
 
     private function lock(Document $file): Document

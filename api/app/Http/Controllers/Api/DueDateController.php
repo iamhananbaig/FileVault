@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Alert;
+use App\Models\CaseFile;
+use App\Models\DueDate;
+use App\Models\User;
+use App\Support\Audit;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+class DueDateController extends Controller
+{
+    /** Everything not done yet, soonest first. */
+    public function index(): Collection
+    {
+        return DueDate::with('case', 'file', 'person')->whereNull('done_at')->orderBy('due_on')->limit(100)->get()->map->summary();
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'case_id' => ['required_without:file_id', 'prohibits:file_id', 'integer', 'exists:cases,id'],
+            'file_id' => ['required_without:case_id', 'integer', 'exists:files,id'],
+            'title' => ['required', 'string', 'max:200'],
+            'due_on' => ['required', 'date_format:Y-m-d'],
+            'assigned_to' => ['required', 'integer', 'exists:users,id'],
+        ]);
+        $due = DB::transaction(function () use ($data) {
+            $due = DueDate::create($data + ['original_due_on' => $data['due_on']]);
+            Audit::log('due-date.created', "Added due date {$data['due_on']}: {$due->title}", $due);
+
+            return $due;
+        });
+
+        return response()->json($due->summary(), 201);
+    }
+
+    /** A new date needs a reason. The original date stays, and reminders follow the new one (C4, T9). */
+    public function update(Request $request, DueDate $dueDate): array
+    {
+        $data = $request->validate([
+            'due_on' => ['sometimes', 'date_format:Y-m-d'],
+            'change_reason' => ['required_with:due_on', 'string', 'max:500'],
+            'extension_file_id' => ['nullable', 'integer', 'exists:files,id'],
+            'assigned_to' => ['sometimes', 'integer', 'exists:users,id'],
+            'done' => ['sometimes', 'boolean'],
+        ]);
+        if (array_key_exists('done', $data)) {
+            $data['done_at'] = $data['done'] ? ($dueDate->done_at ?? now()) : null;
+            unset($data['done']);
+        }
+        DB::transaction(function () use ($dueDate, $data) {
+            Audit::update($dueDate, $data, 'due-date.updated', "Changed due date: {$dueDate->title}");
+            // The extension letter belongs with the round it extends.
+            if (($letter = $data['extension_file_id'] ?? null) && $dueDate->case_id) {
+                CaseFile::firstOrCreate(['case_id' => $dueDate->case_id, 'file_id' => $letter], ['round_id' => $dueDate->round_id, 'label' => 'extension']);
+            }
+        });
+
+        return $dueDate->load('case', 'file', 'person')->summary();
+    }
+
+    /** What to show this user now: reminders for their own dates, and alerts (C2, C5). */
+    public function notices(Request $request): array
+    {
+        $user = $request->user();
+        $today = CarbonImmutable::today();
+        $reminders = DueDate::with('case', 'file', 'person')->where('assigned_to', $user->id)->whereNull('done_at')
+            ->whereDate('due_on', '<=', $today->addDays(7))->orderBy('due_on')->get()
+            ->map(fn (DueDate $d) => ['due_date' => $d->summary(), 'scheduled_for' => $d->reminderFor($today)])
+            ->filter(fn (array $r) => $r['scheduled_for'] && ! DB::table('reminders')->where('due_date_id', $r['due_date']['id'])
+                ->where('user_id', $user->id)->whereDate('scheduled_for', '>=', $r['scheduled_for'])->exists());
+
+        return [
+            'reminders' => $reminders->values(),
+            'alerts' => Alert::where('user_id', $user->id)->whereNull('seen_at')->oldest('id')->limit(50)->get(['id', 'file_id', 'message']),
+        ];
+    }
+
+    public function seen(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'reminders' => ['present', 'array'],
+            'reminders.*.due_date_id' => ['required', 'integer', 'exists:due_dates,id'],
+            'reminders.*.scheduled_for' => ['required', 'date_format:Y-m-d'],
+            'alerts' => ['present', 'array'],
+            'alerts.*' => ['integer'],
+        ]);
+        $user = $request->user();
+        DB::table('reminders')->insertOrIgnore(array_map(fn (array $r) => $r + ['user_id' => $user->id, 'shown_at' => now()], $data['reminders']));
+        Alert::where('user_id', $user->id)->whereIn('id', $data['alerts'])->update(['seen_at' => now()]);
+
+        return response()->json(null, 204);
+    }
+
+    /** Names to choose from when giving someone a case or date. */
+    public function people(): Collection
+    {
+        return User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
+    }
+}
