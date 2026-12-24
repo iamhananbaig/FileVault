@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FileVault.Core/FileVault.Core.csproj" />
+    <Project Path="src/FileVault.Windows/FileVault.Windows.csproj" />
+    <Project Path="src/FileVault/FileVault.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FileVault.Tests/FileVault.Tests.csproj" />
+  </Folder>
+</Solution>
