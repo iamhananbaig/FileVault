@@ -1,59 +1,233 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:FileVault.ViewModels"
+        xmlns:core="using:FileVault.Core"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="640"
+        mc:Ignorable="d" d:DesignWidth="980" d:DesignHeight="660"
         x:Class="FileVault.Views.MainWindow"
         x:DataType="vm:MainViewModel"
+        x:Name="Root"
         Icon="/Assets/avalonia-logo.ico"
-        Width="960" Height="640" MinWidth="640" MinHeight="420"
-        Title="File Vault trial">
+        Width="980" Height="660" MinWidth="700" MinHeight="460"
+        Title="File Vault">
 
     <Design.DataContext>
         <vm:MainViewModel />
     </Design.DataContext>
 
     <Window.Styles>
+        <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
         <Style Selector="TextBlock.heading">
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,16,0,8" />
+            <Setter Property="Margin" Value="0,12,0,8" />
+        </Style>
+        <Style Selector="TextBlock.quiet">
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.error">
+            <Setter Property="Foreground" Value="#D13438" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="StackPanel.form">
+            <Setter Property="Width" Value="340" />
+            <Setter Property="Spacing" Value="10" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
     </Window.Styles>
 
-    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto,*" ColumnDefinitions="3*,20,2*">
-        <TextBlock Grid.ColumnSpan="3" Text="{Binding Status}" TextWrapping="Wrap" />
+    <DockPanel Margin="20,12,20,20">
+        <!-- Messages that apply everywhere -->
+        <StackPanel DockPanel.Dock="Top" Spacing="8">
+            <TextBlock Classes="error" Text="{Binding Problem}" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <StackPanel IsVisible="{Binding CloseWarning, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="8">
+                <TextBlock Classes="error" Text="{Binding CloseWarning}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Content="Keep running" Command="{Binding KeepRunningCommand}" />
+                    <Button Content="Close anyway" Command="{Binding CloseAnywayCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
 
-        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="heading" Text="Workbooks" />
-        <ListBox Grid.Row="2" Grid.ColumnSpan="3" ItemsSource="{Binding Files}">
-            <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:FileRow">
-                    <Grid ColumnDefinitions="*,150,110">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-                        <TextBlock Grid.Column="1" Text="{Binding State}" />
-                        <TextBlock Grid.Column="2" Text="{Binding Version}" />
-                    </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+        <Panel>
+            <TextBlock Text="Connecting…" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsConnecting}" />
 
-        <TextBlock Grid.Row="3" Classes="heading" Text="Activity" />
-        <ListBox Grid.Row="4" ItemsSource="{Binding Activity}">
-            <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+            <Panel IsVisible="{Binding ShowSignIn}">
+                <StackPanel Classes="form" DataContext="{Binding SignIn}">
+                    <TextBlock Classes="heading" Text="Sign in to File Vault" />
+                    <TextBlock Text="Server address" />
+                    <TextBox Text="{Binding Server}" PlaceholderText="https://" AutomationProperties.Name="Server address" />
+                    <TextBlock Text="Email" />
+                    <TextBox Text="{Binding Email}" AutomationProperties.Name="Email" />
+                    <TextBlock Text="Password" />
+                    <TextBox Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="Password" />
+                    <TextBlock Classes="error" Text="{Binding Error}" />
+                    <Button Classes="accent" Content="Sign in" IsDefault="True" IsEnabled="{Binding !IsBusy}" Command="{Binding SignInCommand}" />
+                </StackPanel>
+            </Panel>
 
-        <TextBlock Grid.Row="3" Grid.Column="2" Classes="heading" Text="Speeds" />
-        <ListBox Grid.Row="4" Grid.Column="2" ItemsSource="{Binding Speeds}">
-            <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
-    </Grid>
+            <Panel IsVisible="{Binding NewPassword, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Classes="form" DataContext="{Binding NewPassword}">
+                    <TextBlock Classes="heading" Text="Set your own password" />
+                    <TextBlock Classes="quiet" Text="Use at least 10 characters, with letters and numbers." />
+                    <TextBlock Text="Temporary password" />
+                    <TextBox Text="{Binding Current}" PasswordChar="●" AutomationProperties.Name="Temporary password" />
+                    <TextBlock Text="New password" />
+                    <TextBox Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="New password" />
+                    <TextBlock Text="New password again" />
+                    <TextBox Text="{Binding Confirmation}" PasswordChar="●" AutomationProperties.Name="New password again" />
+                    <TextBlock Classes="error" Text="{Binding Error}" />
+                    <Button Classes="accent" Content="Save password" IsEnabled="{Binding !IsBusy}" Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </Panel>
+
+            <DockPanel IsVisible="{Binding IsReady}">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto">
+                    <Panel>
+                        <TextBlock VerticalAlignment="Center" Classes="quiet" Classes.error="{Binding IsBackupLate}" Text="{Binding BackupStatus}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="12,0" Text="{Binding User.Name}" />
+                    <Button Grid.Column="2" Content="Sign out" Command="{Binding SignOutCommand}" />
+                </Grid>
+
+                <TabControl>
+                    <TabItem Header="Filing">
+                        <Grid RowDefinitions="Auto,*,Auto,2*">
+                            <TextBlock Classes="heading" Text="Not filed yet" />
+                            <Panel Grid.Row="1">
+                                <TextBlock Classes="quiet" Text="Nothing is waiting in Downloads or Desktop." IsVisible="{Binding !Unfiled.Count}" />
+                                <ListBox ItemsSource="{Binding Unfiled}" IsVisible="{Binding !!Unfiled.Count}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:UnfiledRow">
+                                            <Grid ColumnDefinitions="*,120,Auto">
+                                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Folder}" />
+                                                <Button Grid.Column="2" Content="File…" CommandParameter="{Binding Path}"
+                                                        Command="{Binding #Root.((vm:MainViewModel)DataContext).FileNowCommand}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Panel>
+                            <TextBlock Grid.Row="2" Classes="heading" Text="Filed and in progress" />
+                            <Panel Grid.Row="3">
+                                <TextBlock Classes="quiet" Text="Files you file will show here." IsVisible="{Binding !Queue.Count}" />
+                                <ListBox ItemsSource="{Binding Queue}" IsVisible="{Binding !!Queue.Count}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:QueueRow">
+                                            <Grid ColumnDefinitions="2*,90,3*,Auto">
+                                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding State}" />
+                                                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Detail}" TextWrapping="Wrap" />
+                                                <Button Grid.Column="3" Content="Try again" IsVisible="{Binding CanRetry}" CommandParameter="{Binding Id}"
+                                                        Command="{Binding #Root.((vm:MainViewModel)DataContext).RetryCommand}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Panel>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Versions">
+                        <Grid RowDefinitions="Auto,*,Auto,*" ColumnDefinitions="3*,20,2*">
+                            <TextBlock Grid.ColumnSpan="3" Classes="quiet" Text="{Binding VersionStatus}" />
+                            <ListBox Grid.Row="1" Grid.ColumnSpan="3" ItemsSource="{Binding Files}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FileRow">
+                                        <Grid ColumnDefinitions="*,140,100">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding State}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Version}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Grid.Row="2" Classes="heading" Text="Activity" />
+                            <ListBox Grid.Row="3" ItemsSource="{Binding Activity}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Grid.Row="2" Grid.Column="2" Classes="heading" Text="Speeds" />
+                            <ListBox Grid.Row="3" Grid.Column="2" ItemsSource="{Binding Speeds}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Departments and types" IsVisible="{Binding IsAdmin}">
+                        <Grid DataContext="{Binding Departments}" x:DataType="vm:DepartmentsViewModel" x:Name="DepartmentsPage"
+                              RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,24,*">
+                            <TextBlock Grid.ColumnSpan="3" Classes="error" Text="{Binding Error}" />
+                            <TextBlock Grid.Row="1" Classes="heading" Text="Departments" />
+                            <ListBox Grid.Row="2" ItemsSource="{Binding Departments}" SelectedItem="{Binding Selected}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:NameRow">
+                                        <Grid ColumnDefinitions="70,*,Auto,Auto">
+                                            <TextBlock VerticalAlignment="Center" Text="{Binding Code}" />
+                                            <TextBox Grid.Column="1" Text="{Binding Name}" AutomationProperties.Name="Department name" />
+                                            <CheckBox Grid.Column="2" Margin="8,0" Content="On" IsChecked="{Binding IsActive}" />
+                                            <Button Grid.Column="3" Content="Save" CommandParameter="{Binding}"
+                                                    Command="{Binding #DepartmentsPage.((vm:DepartmentsViewModel)DataContext).SaveDepartmentCommand}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Grid Grid.Row="3" Margin="0,8,0,0" ColumnDefinitions="90,8,*,8,Auto">
+                                <TextBox Text="{Binding NewCode}" PlaceholderText="Code" AutomationProperties.Name="New department code" />
+                                <TextBox Grid.Column="2" Text="{Binding NewName}" PlaceholderText="Department name" AutomationProperties.Name="New department name" />
+                                <Button Grid.Column="4" Content="Add" Command="{Binding AddDepartmentCommand}" />
+                            </Grid>
+
+                            <TextBlock Grid.Row="1" Grid.Column="2" Classes="heading" Text="{Binding Selected.Name, StringFormat='Types in {0}', FallbackValue='Types'}" />
+                            <ListBox Grid.Row="2" Grid.Column="2" ItemsSource="{Binding Types}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:NameRow">
+                                        <Grid ColumnDefinitions="*,Auto,Auto">
+                                            <TextBox Text="{Binding Name}" AutomationProperties.Name="Type name" ToolTip.Tip="{Binding Code, StringFormat='Folder: {0}'}" />
+                                            <CheckBox Grid.Column="1" Margin="8,0" Content="On" IsChecked="{Binding IsActive}" />
+                                            <Button Grid.Column="2" Content="Save" CommandParameter="{Binding}"
+                                                    Command="{Binding #DepartmentsPage.((vm:DepartmentsViewModel)DataContext).SaveTypeCommand}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Grid Grid.Row="3" Grid.Column="2" Margin="0,8,0,0" ColumnDefinitions="*,8,Auto" IsEnabled="{Binding HasSelection}">
+                                <TextBox Text="{Binding NewType}" PlaceholderText="Type name" AutomationProperties.Name="New type name" />
+                                <Button Grid.Column="2" Content="Add" Command="{Binding AddTypeCommand}" />
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Settings" IsVisible="{Binding IsAdmin}">
+                        <StackPanel DataContext="{Binding Settings}" Width="420" HorizontalAlignment="Left" Spacing="10">
+                            <TextBlock Classes="heading" Text="Nightly database backup" />
+                            <TextBlock Classes="quiet" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked." />
+                            <TextBlock Text="PC that makes the backup" />
+                            <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding BackupPc}" HorizontalAlignment="Stretch" PlaceholderText="Choose a PC">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="core:DeviceInfo"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Text="Time (24-hour)" />
+                            <TextBox Text="{Binding BackupTime}" Width="100" HorizontalAlignment="Left" AutomationProperties.Name="Backup time" />
+                            <TextBlock Classes="error" Text="{Binding Error}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button Classes="accent" Content="Save" IsEnabled="{Binding !IsBusy}" Command="{Binding SaveCommand}" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Saved}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </TabItem>
+                </TabControl>
+            </DockPanel>
+        </Panel>
+    </DockPanel>
 </Window>

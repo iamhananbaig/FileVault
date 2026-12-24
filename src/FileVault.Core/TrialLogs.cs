@@ -39,7 +39,7 @@ public sealed class TrialLog(GuardedWriter writer, string path, string? header =
             try
             {
                 var start = header is not null && !File.Exists(path) ? header + Environment.NewLine : "";
-                writer.AppendToTrial(path, start + string.Join(Environment.NewLine, _unwritten) + Environment.NewLine);
+                writer.Append(path, start + string.Join(Environment.NewLine, _unwritten) + Environment.NewLine);
                 _unwritten.Clear();
             }
             catch (IOException) { }

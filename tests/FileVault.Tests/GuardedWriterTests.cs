@@ -12,12 +12,17 @@ public class GuardedWriterTests
     [InlineData(@"C:\outside.txt")]
     [InlineData(@"\\server\share\outside.txt")]
     [InlineData(".")]
-    public void Refuses_paths_outside_the_vault(string path) =>
+    public void Refuses_paths_outside_the_test_folder(string path) =>
         Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.Resolve(path));
 
     [Fact]
     public void Refuses_a_folder_that_only_starts_with_the_same_name() =>
         Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.Resolve(_vault.Paths.Root + "2\\a.txt"));
+
+    [Fact]
+    public void Refuses_a_path_from_the_server_that_leaves_the_vault() =>
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            _vault.Writer.CreateOwnFile(_vault.Paths.FromRelative("../../../evil.xlsx") + GuardedWriter.PartialSuffix));
 
     [Fact]
     public void Refuses_to_write_through_a_link()
@@ -34,18 +39,28 @@ public class GuardedWriterTests
         var book = _vault.Write("Book1.xlsx", "mine");
         Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.CreateOwnFile(book));
         Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.CreateOwnFile(_vault.Paths.HistoryFile(book, 1)));
-        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.AppendToTrial(book, "x"));
+        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.Append(book, "x"));
+        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.Publish(book, _vault.Paths.HistoryFile(book, 1)));
         Assert.Equal("mine", File.ReadAllText(book));
     }
 
     [Fact]
     public void Never_replaces_an_existing_version()
     {
-        var final = _vault.Paths.HistoryFile(Path.Combine(_vault.Paths.Root, "Book1.xlsx"), 1);
+        var final = _vault.Paths.HistoryFile(Path.Combine(_vault.Paths.Vault, "Book1.xlsx"), 1);
         var partial = final + GuardedWriter.PartialSuffix;
         _vault.Writer.CreateOwnFile(partial).Dispose();
         File.WriteAllText(final, "kept");
         Assert.Throws<IOException>(() => _vault.Writer.Publish(partial, final));
         Assert.Equal("kept", File.ReadAllText(final));
+    }
+
+    [Fact]
+    public void Moves_only_from_downloads_and_desktop_and_never_replaces_in_recovery()
+    {
+        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.MoveToRecovery(_vault.Write("Book1.xlsx", "main")));
+        var first = _vault.Writer.MoveToRecovery(_vault.Download("Book1.xlsx", "one"));
+        var second = _vault.Writer.MoveToRecovery(_vault.Download("Book1.xlsx", "two"));
+        Assert.Equal(["one", "two"], new[] { first, second }.Select(File.ReadAllText));
     }
 }

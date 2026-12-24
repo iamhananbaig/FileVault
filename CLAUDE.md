@@ -5,13 +5,16 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 ## Current scope
 
-**Phase 1 (the trial) only:** detect Excel closing a file, take a version, and record file speeds at different hours.
-Do not build anything from later phases (Laravel API, login, filing popup, restore, cases) until the user says so.
+**Phases 1 (trial) and 2 (filing) are built. Phase 3 (versions, V1 to V12) is in progress.**
+Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker and MySQL tests (to be done on Linux). Both must pass before any real use.
+Do not build anything from later phases (unfiled reminders, Outlook drag, cases) until the user says so.
 
 ## File safety: these rules come first
 
 - **Never delete user files.** This includes everything in `_History`. Never overwrite, move or rename them either, unless a spec requirement in the current phase calls for it.
 - **Never write outside the test folder, `D:\samba`.** It stands in for the Samba share for now. This covers everything the app writes: versions, logs, settings, records and temporary files. Reading elsewhere is fine.
+- Stand-ins for this PC's own folders (Downloads, Desktop, Recovery, queue) are in `D:\samba\_TestPC`. Never touch the real ones until the user approves it.
+- Two approved exceptions: a filed original moves from the stand-in Downloads or Desktop to Recovery (F7), and the refresh token is kept in Windows Credential Manager.
 - Automated tests follow the same rule. They write only under `D:\samba\_Tests`.
 - All writes go through one guarded class that resolves the full path and refuses anything outside the test folder. Do not call `File.Write*`, `File.Copy`, `File.Move` or similar anywhere else.
 - Define the test folder path in one place only, so it can later be changed to the real share.
@@ -23,6 +26,10 @@ These rules are about the app and its tests. Source code and build output stay i
 - C# on .NET 10, Avalonia 12, with nullable reference types on.
 - MVVM with CommunityToolkit.Mvvm. Views hold layout and bindings only. View models hold screen state and never reference Avalonia controls. File and Excel work belongs in services.
 - Keep compiled bindings: set `x:DataType` on every view.
+- API in `api/`: Laravel 13 on PHP 8.4, MySQL in real use, SQLite in tests. Follow the patterns of the user's `pharmacy_soft` project.
+- Sign-in: 15-minute JWT plus a rotating refresh token. The user and device are checked on every request, so disabling either works at once.
+- Lock the parent row before any plain read in a transaction that gives out names or numbers.
+- Docker: `docker-compose.yml`, `web/` (nginx) and `deploy/DEPLOY.md`.
 
 ## Project separation
 
@@ -41,3 +48,5 @@ These rules are about the app and its tests. Source code and build output stay i
 - Test: `dotnet test`
 - Tests without Excel: `dotnet test --filter "Needs!=Excel"`
 - Tests marked `Needs=Excel` start the real Excel. The speed test needs Excel to be closed.
+- Tests marked `Needs=Api` start the real API on this PC. They need PHP (Herd, or set `PHP_EXE`) and `composer install` in `api/`.
+- API tests: `php vendor/bin/phpunit` in `api/`. Format with `php vendor/bin/pint`.

@@ -1,5 +1,8 @@
 using System;
+using System.IO;
+using System.Net.Http;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using FileVault.Core;
@@ -20,29 +23,55 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var trial = OperatingSystem.IsWindows() ? CreateTrial() : null;
-            desktop.MainWindow = new MainWindow
+            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            VaultEngine? engine = null;
+            MainViewModel main;
+            try
             {
-                DataContext = trial is null ? new MainViewModel() : new MainViewModel(trial),
-            };
-            if (trial is not null)
-            {
-                trial.Start();
-                // An unfinished copy is never counted as a version, so it is safe not to wait for long.
-                desktop.Exit += (_, _) => trial.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+                engine = OperatingSystem.IsWindows() ? CreateEngine() : null;
+                main = engine is null ? new MainViewModel() : new MainViewModel(engine);
             }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                main = new MainViewModel($"{error.Message} Close File Vault and start it again.");
+            }
+
+            var window = new MainWindow { DataContext = main };
+            desktop.MainWindow = window;
+            if (engine is not null) Run(engine, main, window, desktop);
         }
 
         base.OnFrameworkInitializationCompleted();
     }
 
+    private static void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        main.AskRequested += popup => new FilingWindow(popup).Show();
+
+        // Covers closing the window, and Windows shutting down (P9).
+        var closing = false;
+        main.CloseConfirmed += () =>
+        {
+            closing = true;
+            window.Close();
+        };
+        window.Closing += (_, e) => e.Cancel = !closing && !main.CanClose();
+        desktop.ShutdownRequested += (_, e) => e.Cancel = !closing && !main.CanClose();
+        // An unfinished copy is never counted as a version, so it is safe not to wait for long.
+        desktop.Exit += (_, _) => engine.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+
+        engine.Start();
+        _ = main.ConnectAsync();
+    }
+
     /// <summary>The one place that joins the screens to the Windows-only project.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static TrialService CreateTrial()
+    private static VaultEngine CreateEngine()
     {
         var paths = new VaultPaths(VaultPaths.TestFolder);
-        return new TrialService(paths, new ExcelWorkbookProbe(),
+        var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }; // ApiClient sets its own limits.
+        return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(),
             writer => [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],
-            new TrialOptions(), TimeProvider.System);
+            new EngineOptions(), TimeProvider.System);
     }
 }

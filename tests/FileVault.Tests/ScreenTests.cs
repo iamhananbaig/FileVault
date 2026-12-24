@@ -1,0 +1,120 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using FileVault.Core;
+using FileVault.ViewModels;
+using FileVault.Views;
+using FileVault.Windows;
+
+namespace FileVault.Tests;
+
+public static class ScreenApp
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().WithInterFont()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+/// <summary>Uses the real screens, drawn off-screen, with the real API. Pictures are saved in the test folder.</summary>
+[Trait("Needs", "Api")]
+public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
+{
+    private readonly TestVault _vault = new();
+
+    [Fact]
+    public async Task Signs_in_files_from_the_popup_and_shows_each_screen()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(ScreenApp));
+        await session.Dispatch(async () =>
+        {
+            var engine = new VaultEngine(_vault.Paths, new ExcelWorkbookProbe(), new ApiClient(new HttpClient(), new MemoryTokenStore()),
+                null, _ => [], TestVault.Fast, TimeProvider.System);
+            var main = new MainViewModel(engine);
+            var window = new MainWindow { DataContext = main };
+            FilingWindow? popup = null;
+            main.AskRequested += ask => (popup = new FilingWindow(ask)).Show();
+            window.Show();
+            engine.Start();
+            await main.ConnectAsync();
+            Save(window, "1-sign-in");
+
+            main.SignIn!.Server = "http://not-local";
+            await main.SignIn.SignInCommand.ExecuteAsync(null);
+            Assert.Contains("https://", main.SignIn.Error);
+            main.SignIn.Server = server.Url();
+            main.SignIn.Email = "admin@test.local";
+            main.SignIn.Password = "password12";
+            await main.SignIn.SignInCommand.ExecuteAsync(null);
+            await TestVault.Until(() => main.IsReady && main.Departments!.All.Count > 0, "sign-in");
+
+            _vault.Download("Book1.xlsx", "100");
+            _vault.Download("Bank letter.pdf", "pdf");
+            await TestVault.Until(() => popup is not null, "the popup");
+            var ask = (FilingViewModel)popup!.DataContext!;
+            Assert.False(ask.FileCommand.CanExecute(null));
+
+            // Real key presses, to prove that searching and choosing works.
+            popup.KeyTextInput("tax");
+            await Task.Delay(300);
+            Save(popup, "2a-popup-search");
+            Press(popup, Key.Tab);
+            await TestVault.Until(() => ask.Department?.Code == "TAX", "the department");
+            popup.KeyTextInput("rep");
+            await Task.Delay(300);
+            Press(popup, Key.Down);
+            Press(popup, Key.Enter);
+            await TestVault.Until(() => ask.Type?.Code == "Reply", "the type");
+            ask.Subject = "PRA Notice";
+            Save(popup, "2-popup");
+            var first = popup;
+            ask.FileCommand.Execute(null);
+            await TestVault.Until(() => popup != first, "the next popup");
+            popup.Close(); // Means Later.
+            await TestVault.Until(() => main.Queue is [{ State: "Filed" }] && main.Unfiled.Count == 1, "one filed and one waiting");
+            Save(window, "3-filing");
+
+            var tabs = window.GetVisualDescendants().OfType<TabControl>().Single();
+            foreach (var (index, name) in new[] { (1, "4-versions"), (2, "5-departments"), (3, "6-settings") })
+            {
+                tabs.SelectedIndex = index;
+                await Task.Delay(300);
+                Save(window, name);
+            }
+
+            await main.Departments!.AddDepartmentCommand.ExecuteAsync(null);
+            Assert.NotNull(main.Departments.Error);
+            main.Departments.NewCode = "HR";
+            main.Departments.NewName = "People";
+            await main.Departments.AddDepartmentCommand.ExecuteAsync(null);
+            Assert.Equal(2, main.Departments.Departments.Count);
+
+            Assert.True(main.CanClose());
+            await main.SignOutCommand.ExecuteAsync(null);
+            await TestVault.Until(() => main.ShowSignIn, "sign-out");
+            window.Close();
+            await engine.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static void Press(Window window, Key key)
+    {
+        window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+        window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
+    }
+
+    private void Save(Window window, string name)
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var picture = window.CaptureRenderedFrame();
+        var folder = Path.Combine(_vault.Paths.Root, "Screens");
+        Directory.CreateDirectory(folder);
+        using var file = File.Create(Path.Combine(folder, name + ".png"));
+#pragma warning disable CS0618 // The simple overload is fine for test pictures.
+        picture!.Save(file);
+#pragma warning restore CS0618
+    }
+}

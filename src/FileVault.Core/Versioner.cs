@@ -2,11 +2,13 @@ using System.Diagnostics;
 
 namespace FileVault.Core;
 
-/// <summary>Created is false when the content had not changed.</summary>
-public sealed record VersionResult(bool Created, int Number, FileStamp Stamp, TimeSpan CopyTime = default);
+public enum VersionOutcome { Stored, Unchanged, NotFiled }
+
+public sealed record VersionResult(VersionOutcome Outcome, int Number, FileStamp Stamp, TimeSpan CopyTime = default);
 
 /// <summary>Stores a version so that a partial or mixed copy can never count as one.</summary>
-public sealed class Versioner(VaultPaths paths, GuardedWriter writer, VersionJournal journal, TimeProvider time)
+public sealed class Versioner(
+    VaultPaths paths, GuardedWriter writer, VersionJournal journal, IVersionRegistry registry, TimeProvider time)
 {
     private const int Attempts = 5;
 
@@ -27,45 +29,51 @@ public sealed class Versioner(VaultPaths paths, GuardedWriter writer, VersionJou
     {
         var stamp = FileStamp.Read(workbook) ?? throw new FileNotFoundException("The file is no longer there.", workbook);
         var latest = journal.Latest(workbook);
-        if (latest?.Stamp == stamp) return new VersionResult(false, latest.Number, stamp);
+        if (latest?.Stamp == stamp) return new VersionResult(VersionOutcome.Unchanged, latest.Number, stamp);
 
         var hash = await FileCopier.HashAsync(workbook, cancel);
         if (FileStamp.Read(workbook) != stamp) return null;
-        if (latest?.Sha256 == hash)
-        {
-            Record(workbook, latest.Number, hash, stamp, seen: true);
-            return new VersionResult(false, latest.Number, stamp);
-        }
+        if (latest?.Sha256 == hash) return Unchanged(latest.Number);
 
-        var onDisk = paths.HighestOnDisk(workbook);
-        if (onDisk > (latest?.Number ?? 0)
-            && await FileCopier.HashAsync(paths.HistoryFile(workbook, onDisk), cancel) == hash)
-        {
-            // The app stopped after storing this version but before recording it.
-            Record(workbook, onDisk, hash, stamp);
-            return new VersionResult(true, onDisk, stamp);
-        }
+        // Another PC may have stored this content already, or a later version.
+        var remote = await registry.FindAsync(paths.Relative(workbook), cancel);
+        if (remote is null && latest is not null) throw new IOException("Version 1 is not confirmed yet.");
+        if (remote is null)
+            return new VersionResult(VersionOutcome.NotFiled, 0, stamp);
+        if (remote.LatestSha256 == hash) return Unchanged(remote.LatestNumber);
 
-        var number = Math.Max(onDisk, latest?.Number ?? 0) + 1;
-        var final = paths.HistoryFile(workbook, number);
-        var partial = final + GuardedWriter.PartialSuffix;
+        var reserved = await registry.ReserveVersionAsync(remote.Id, remote.LatestNumber, cancel);
+        var final = paths.FromRelative(reserved.RelativePath);
+        if (File.Exists(final))
+        {
+            // The app stopped after storing this copy but before confirming it. It was checked, so it counts.
+            var stored = await FileCopier.HashAsync(final, cancel);
+            await registry.ConfirmAsync(reserved.Id, stored, new FileInfo(final).Length, cancel);
+            return stored == hash ? Stored(TimeSpan.Zero) : null; // Otherwise the current content needs the next number.
+        }
 
         var timer = Stopwatch.StartNew();
-        string copied;
-        await using (var target = writer.CreateOwnFile(partial))
-            copied = await FileCopier.CopyAsync(workbook, target, cancel);
-        timer.Stop();
-        AfterCopy?.Invoke(partial);
+        TimeSpan copyTime = default;
+        var copied = await FileCopier.CopyCheckedAsync(writer, workbook, final, hash, cancel, partial =>
+        {
+            copyTime = timer.Elapsed;
+            AfterCopy?.Invoke(partial);
+            return FileStamp.Read(workbook) == stamp; // Changed during the copy (P6).
+        });
+        if (copied is null) return null;
+        await registry.ConfirmAsync(reserved.Id, hash, stamp.Size, cancel);
+        return Stored(copyTime);
 
-        if (copied != hash || FileStamp.Read(workbook) != stamp) return null; // Changed during the copy (P6).
-        if (await FileCopier.HashAsync(partial, cancel) != hash) return null; // Damaged copy.
+        VersionResult Unchanged(int number)
+        {
+            journal.Add(workbook, number, hash, stamp);
+            return new VersionResult(VersionOutcome.Unchanged, number, stamp);
+        }
 
-        writer.Publish(partial, final);
-        Record(workbook, number, hash, stamp);
-        return new VersionResult(true, number, stamp, timer.Elapsed);
+        VersionResult Stored(TimeSpan elapsed)
+        {
+            journal.Add(workbook, reserved.Number, hash, stamp);
+            return new VersionResult(VersionOutcome.Stored, reserved.Number, stamp, elapsed);
+        }
     }
-
-    private void Record(string workbook, int number, string hash, FileStamp stamp, bool seen = false) =>
-        journal.Add(new JournalEntry(paths.Relative(workbook), number, hash, stamp.Size, stamp.ModifiedUtc,
-            time.GetUtcNow().UtcDateTime, seen));
 }

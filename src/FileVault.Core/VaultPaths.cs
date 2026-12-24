@@ -9,12 +9,27 @@ public sealed class VaultPaths
     public const string HistoryName = "_History";
     public const string TrialName = "_Trial";
 
-    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_Backup"];
+    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup"];
     private static readonly string[] WorkbookExtensions = [".xlsx", ".xlsm", ".xls"];
 
     public VaultPaths(string root) => Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
     public string Root { get; }
+
+    /// <summary>Filed documents. Paths from Laravel are relative to this folder.</summary>
+    public string Vault => Path.Combine(Root, "Vault");
+    public string Backups => Path.Combine(Vault, "_Backup", "Laravel");
+
+    /// <summary>Stands in for this PC's own folders, so the real Downloads and Desktop are not touched yet.</summary>
+    public string TestPc => Path.Combine(Root, "_TestPC");
+    public string Downloads => Path.Combine(TestPc, "Downloads");
+    public string Desktop => Path.Combine(TestPc, "Desktop");
+    public string Recovery => Path.Combine(TestPc, "Recovery");
+    public string Queue => Path.Combine(TestPc, "Queue");
+    public string QueueRecord => Path.Combine(Queue, "queue.jsonl");
+    public string SeenRecord => Path.Combine(Queue, "seen.jsonl");
+    public string SettingsRecord => Path.Combine(Queue, "settings.jsonl");
+
     public string Trial => Path.Combine(Root, TrialName);
     public string Probe => Path.Combine(Trial, "Probe");
     public string Journal => Path.Combine(Trial, "versions.jsonl");
@@ -22,7 +37,12 @@ public sealed class VaultPaths
     public string SpeedLog => Path.Combine(Trial, "speeds.csv");
     public string InstanceLock => Path.Combine(Trial, "trial.lock");
 
-    public string Relative(string path) => Path.GetRelativePath(Root, path);
+    /// <summary>A path inside the vault, written the way Laravel stores it.</summary>
+    public string Relative(string path) => Path.GetRelativePath(Vault, path).Replace('\\', '/');
+
+    /// <summary>Turns a path from Laravel into a full path. The guard still checks it before any write.</summary>
+    public string FromRelative(string relative) =>
+        Path.GetFullPath(Path.Combine(Vault, relative.Replace('/', Path.DirectorySeparatorChar)));
 
     /// <summary>The extension stays in the folder name, so Book1.xls and Book1.xlsx keep separate histories.</summary>
     public string HistoryFolder(string workbook) =>
@@ -30,18 +50,6 @@ public sealed class VaultPaths
 
     public string HistoryFile(string workbook, int number) =>
         Path.Combine(HistoryFolder(workbook), $"v{number:D4}{Path.GetExtension(workbook)}");
-
-    /// <summary>Highest version number already on disk, whether or not the journal knows about it.</summary>
-    public int HighestOnDisk(string workbook)
-    {
-        var folder = HistoryFolder(workbook);
-        if (!Directory.Exists(folder)) return 0;
-        var highest = 0;
-        foreach (var file in Directory.EnumerateFiles(folder, "v*" + Path.GetExtension(workbook)))
-            if (int.TryParse(Path.GetFileNameWithoutExtension(file).AsSpan(1), out var number))
-                highest = Math.Max(highest, number);
-        return highest;
-    }
 
     public static bool IsWorkbook(string path)
     {
@@ -54,7 +62,7 @@ public sealed class VaultPaths
     public IEnumerable<string> FindWorkbooks()
     {
         var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
-        var pending = new Stack<string>([Root]);
+        var pending = new Stack<string>([Vault]);
         while (pending.TryPop(out var folder))
         {
             foreach (var file in Directory.EnumerateFiles(folder, "*", options))

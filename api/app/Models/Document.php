@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** A filed document (the `files` table). Paths are relative to the vault folder, with forward slashes. */
+class Document extends Model
+{
+    public const RESERVED = 'reserved';
+
+    public const ACTIVE = 'active';
+
+    public const EXPIRED = 'expired';
+
+    protected $table = 'files';
+
+    protected $guarded = ['id'];
+
+    protected $attributes = ['status' => self::RESERVED, 'current_version' => 0];
+
+    protected function casts(): array
+    {
+        return ['current_version' => 'integer', 'created_by' => 'integer'];
+    }
+
+    public function type(): BelongsTo
+    {
+        return $this->belongsTo(DocumentType::class, 'document_type_id');
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(Version::class, 'file_id');
+    }
+
+    /** @return array<string, mixed> */
+    public function summary(): array
+    {
+        return [
+            'id' => $this->id,
+            'document_type_id' => $this->document_type_id,
+            'subject' => $this->subject,
+            'doc_date' => substr((string) $this->doc_date, 0, 10),
+            'relative_path' => $this->relative_path,
+            'status' => $this->status,
+            'current_version' => $this->current_version,
+        ];
+    }
+}

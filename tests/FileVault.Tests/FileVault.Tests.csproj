@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -21,6 +23,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\FileVault.Core\FileVault.Core.csproj" />
     <ProjectReference Include="..\..\src\FileVault.Windows\FileVault.Windows.csproj" />
+    <ProjectReference Include="..\..\src\FileVault\FileVault.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="seed-api.php" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

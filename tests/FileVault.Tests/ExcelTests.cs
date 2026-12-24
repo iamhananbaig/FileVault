@@ -17,11 +17,13 @@ public class ExcelTests
     [InlineData(".xls", 56)]
     public async Task Takes_one_version_per_changed_close(string extension, int format)
     {
-        var book = Path.Combine(_vault.Paths.Root, "Book1" + extension);
+        var book = Path.Combine(_vault.Paths.Vault, "Book1" + extension);
         using var excel = new TestExcel();
         excel.Create(book, format, 100);
-        await using var service = _vault.StartService();
-        await TestVault.Until(() => _vault.History(book).Length == 1, "version 1");
+        _vault.Register(book);
+        await using var running = _vault.Watch();
+        var service = running.Item;
+        await TestVault.Until(() => service.Files is [{ State: WatchState.Closed, Version: 1 }], "version 1");
 
         // Several saves in one sitting, with time for a wrong version to appear between them.
         excel.Open(book);
@@ -43,7 +45,7 @@ public class ExcelTests
         await TestVault.Quiet();
         Assert.Equal(2, _vault.History(book).Length);
 
-        await service.DisposeAsync();
+        await running.DisposeAsync();
         Assert.Equal(100, excel.Read(_vault.History(book)[0]));
         Assert.Equal(150, excel.Read(_vault.History(book)[1]));
     }
@@ -51,12 +53,14 @@ public class ExcelTests
     [Fact]
     public async Task An_Excel_crash_still_gives_the_last_saved_content()
     {
-        var book = Path.Combine(_vault.Paths.Root, "Book1.xlsx");
+        var book = Path.Combine(_vault.Paths.Vault, "Book1.xlsx");
         using (var excel = new TestExcel())
         {
             excel.Create(book, 51, 100);
-            await using var service = _vault.StartService();
-            await TestVault.Until(() => _vault.History(book).Length == 1, "version 1");
+        _vault.Register(book);
+            await using var running = _vault.Watch();
+        var service = running.Item;
+        await TestVault.Until(() => service.Files is [{ State: WatchState.Closed, Version: 1 }], "version 1");
             excel.Open(book);
             excel.Set(90);
             excel.Save();

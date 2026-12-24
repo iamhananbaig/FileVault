@@ -1,0 +1,43 @@
+<?php
+
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\DepartmentController;
+use App\Http\Controllers\Api\DeviceController;
+use App\Http\Controllers\Api\DocumentTypeController;
+use App\Http\Controllers\Api\FileController;
+use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\UserController;
+use Illuminate\Support\Facades\Route;
+
+/* Everything is under /api/v1. */
+
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:refresh');
+
+Route::middleware('auth:api')->group(function () {
+    Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::post('/auth/logout', [AuthController::class, 'logout']);
+    Route::put('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:10,1');
+
+    Route::middleware('password.current')->group(function () {
+        Route::get('/departments', [DepartmentController::class, 'index']);
+        Route::get('/files', [FileController::class, 'index']);
+        Route::post('/files', [FileController::class, 'store']);
+        Route::get('/files/{file}/versions', [FileController::class, 'versions']);
+        Route::post('/files/{file}/versions', [FileController::class, 'storeVersion']);
+        Route::post('/versions/{version}/confirm', [FileController::class, 'confirm']);
+
+        Route::middleware('admin')->group(function () {
+            Route::apiResource('departments', DepartmentController::class)->only(['store', 'update']);
+            Route::apiResource('document-types', DocumentTypeController::class)->only(['store', 'update']);
+            Route::apiResource('users', UserController::class)->only(['index', 'store', 'update']);
+            Route::apiResource('devices', DeviceController::class)->only(['index', 'update']);
+            Route::get('/settings', [SettingController::class, 'index']);
+            Route::patch('/settings', [SettingController::class, 'update']);
+            Route::post('/backups', [BackupController::class, 'store']);
+            Route::get('/backups/{backup}/file', [BackupController::class, 'file']);
+            Route::post('/backups/{backup}/confirm', [BackupController::class, 'confirm']);
+        });
+    });
+});

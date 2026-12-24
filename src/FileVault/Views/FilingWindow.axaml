@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FileVault.ViewModels"
+        xmlns:core="using:FileVault.Core"
+        x:Class="FileVault.Views.FilingWindow"
+        x:DataType="vm:FilingViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="420" SizeToContent="Height" CanResize="False" Topmost="True"
+        WindowStartupLocation="CenterScreen"
+        Title="File this document">
+    <StackPanel Margin="20" Spacing="8">
+        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+        <TextBlock Text="Department" Margin="0,8,0,0" />
+        <AutoCompleteBox x:Name="DepartmentBox" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department, Mode=TwoWay}"
+                         FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search"
+                         ValueMemberBinding="{Binding Name, DataType={x:Type core:DepartmentInfo}}" AutomationProperties.Name="Department">
+            <AutoCompleteBox.ItemTemplate>
+                <DataTemplate x:DataType="core:DepartmentInfo"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </AutoCompleteBox.ItemTemplate>
+        </AutoCompleteBox>
+
+        <TextBlock Text="Type" />
+        <AutoCompleteBox x:Name="TypeBox" ItemsSource="{Binding Types}" SelectedItem="{Binding Type, Mode=TwoWay}"
+                         FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search"
+                         ValueMemberBinding="{Binding Name, DataType={x:Type core:DocumentTypeInfo}}" AutomationProperties.Name="Type">
+            <AutoCompleteBox.ItemTemplate>
+                <DataTemplate x:DataType="core:DocumentTypeInfo"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </AutoCompleteBox.ItemTemplate>
+        </AutoCompleteBox>
+
+        <TextBlock Text="Date" />
+        <CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Date" />
+
+        <TextBlock Text="Subject" />
+        <TextBox Text="{Binding Subject}" MaxLength="80" PlaceholderText="For example, PRA Notice" AutomationProperties.Name="Subject" />
+
+        <TextBlock Text="{Binding Error}" Foreground="#D13438" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Later" Command="{Binding LaterCommand}" />
+            <Button Classes="accent" Content="File" IsDefault="True" Command="{Binding FileCommand}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

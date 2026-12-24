@@ -3,8 +3,9 @@ using System.Text;
 namespace FileVault.Core;
 
 /// <summary>
-/// The only class allowed to write. It refuses any path outside the vault folder, can only
-/// overwrite the app's own working files, and has no way to delete anything.
+/// The only class allowed to write. It refuses any path outside the test folder, can only overwrite the
+/// app's own working files, and has no way to delete anything. The one user file it can move is an
+/// original that has been filed, from Downloads or Desktop to Recovery (F7).
 /// </summary>
 public sealed class GuardedWriter(VaultPaths paths)
 {
@@ -16,7 +17,7 @@ public sealed class GuardedWriter(VaultPaths paths)
     /// <summary>Tests replace this, because the test drive (exFAT) cannot hold links. It is -1 for a missing path.</summary>
     internal Func<string, FileAttributes> ReadAttributes { get; set; } = path => new FileInfo(path).Attributes;
 
-    /// <summary>Returns the full path, or throws if it is outside the vault or passes through a link.</summary>
+    /// <summary>Returns the full path, or throws if it is outside the test folder or passes through a link.</summary>
     public string Resolve(string path)
     {
         var full = Path.GetFullPath(path, paths.Root);
@@ -38,8 +39,7 @@ public sealed class GuardedWriter(VaultPaths paths)
     public FileStream CreateOwnFile(string path, FileOptions options = FileOptions.Asynchronous)
     {
         var full = Resolve(path);
-        var partial = InHistory(full) && full.EndsWith(PartialSuffix, Comparison);
-        if (!partial && !IsInside(full, paths.Probe))
+        if (!IsPartial(full) && !IsInside(full, paths.Probe))
             throw new UnauthorizedAccessException($"Refused to overwrite a file the app does not own: {full}");
         CreateDirectory(Path.GetDirectoryName(full)!);
         return new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.Read, 1, options);
@@ -50,35 +50,52 @@ public sealed class GuardedWriter(VaultPaths paths)
     {
         partial = Resolve(partial);
         final = Resolve(final);
-        if (!InHistory(partial) || !InHistory(final) || !partial.EndsWith(PartialSuffix, Comparison))
+        if (!IsPartial(partial) || !partial.Equals(final + PartialSuffix, Comparison))
             throw new UnauthorizedAccessException($"Refused to rename a file the app does not own: {partial}");
         File.Move(partial, final, overwrite: false);
     }
 
-    public void AppendToTrial(string path, string text)
+    /// <summary>Moves a filed original out of Downloads or Desktop, and returns its new path.</summary>
+    public string MoveToRecovery(string original)
     {
-        var full = ResolveTrial(path);
+        original = Resolve(original);
+        if (!IsInside(original, paths.Downloads) && !IsInside(original, paths.Desktop))
+            throw new UnauthorizedAccessException($"Refused to move a file that is not in Downloads or Desktop: {original}");
+        CreateDirectory(paths.Recovery);
+        var name = Path.GetFileNameWithoutExtension(original);
+        for (var copy = 1; ; copy++)
+        {
+            var target = Resolve(Path.Combine(paths.Recovery, $"{name}{(copy > 1 ? $" ({copy})" : "")}{Path.GetExtension(original)}"));
+            if (File.Exists(target)) continue;
+            File.Move(original, target, overwrite: false);
+            return target;
+        }
+    }
+
+    /// <summary>Adds to one of the app's own logs or records.</summary>
+    public void Append(string path, string text)
+    {
+        var full = ResolveRecord(path);
         using var stream = new FileStream(full, FileMode.Append, FileAccess.Write, FileShare.Read);
         stream.Write(Encoding.UTF8.GetBytes(text));
         stream.Flush(flushToDisk: true);
     }
 
-    /// <summary>Holds a lock file open so that only one copy of the trial hands out version numbers.</summary>
+    /// <summary>Holds a lock file open so that only one copy of the app runs on this folder.</summary>
     public IDisposable AcquireLock(string path) =>
-        new FileStream(ResolveTrial(path), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        new FileStream(ResolveRecord(path), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
-    private string ResolveTrial(string path)
+    private string ResolveRecord(string path)
     {
         var full = Resolve(path);
-        if (!IsInside(full, paths.Trial))
-            throw new UnauthorizedAccessException($"Refused to write a log outside {paths.Trial}: {full}");
+        if (!IsInside(full, paths.Trial) && !IsInside(full, paths.Queue))
+            throw new UnauthorizedAccessException($"Refused to write a record outside the app's own folders: {full}");
         CreateDirectory(Path.GetDirectoryName(full)!);
         return full;
     }
 
-    private bool InHistory(string full) =>
-        paths.Relative(full).Split(Path.DirectorySeparatorChar).SkipLast(1)
-            .Any(part => part.Equals(VaultPaths.HistoryName, Comparison));
+    private bool IsPartial(string full) =>
+        full.EndsWith(PartialSuffix, Comparison) && (IsInside(full, paths.Vault) || IsInside(full, paths.Queue));
 
     private static bool IsInside(string full, string folder) =>
         full.StartsWith(folder + Path.DirectorySeparatorChar, Comparison);

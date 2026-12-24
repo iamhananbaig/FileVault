@@ -19,6 +19,23 @@ public static class FileCopier
         return hash;
     }
 
+    /// <summary>
+    /// Copies to a temporary name, checks the copy, then gives it its final name. Returns null when the
+    /// source no longer has the expected content, or the copy came out wrong.
+    /// </summary>
+    public static async Task<FileStamp?> CopyCheckedAsync(
+        GuardedWriter writer, string source, string final, string expected, CancellationToken cancel, Func<string, bool>? beforePublish = null)
+    {
+        var partial = final + GuardedWriter.PartialSuffix;
+        await using (var target = writer.CreateOwnFile(partial))
+            if (await CopyAsync(source, target, cancel) != expected) return null;
+        if (beforePublish?.Invoke(partial) == false) return null;
+        if (await HashAsync(partial, cancel) != expected) return null;
+        var stamp = FileStamp.Read(partial);
+        writer.Publish(partial, final);
+        return stamp;
+    }
+
     private static async Task<string> ReadAsync(string path, Stream? target, CancellationToken cancel)
     {
         // Sharing everything means this never stops Excel from opening or saving the file.
@@ -33,7 +50,7 @@ public static class FileCopier
             {
                 stall.CancelAfter(StallLimit);
                 var read = await source.ReadAsync(buffer, stall.Token);
-                if (read == 0) return Convert.ToHexString(hash.GetHashAndReset());
+                if (read == 0) return Convert.ToHexStringLower(hash.GetHashAndReset());
                 hash.AppendData(buffer, 0, read);
                 if (target is not null) await target.WriteAsync(buffer.AsMemory(0, read), stall.Token);
             }
