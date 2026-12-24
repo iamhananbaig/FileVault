@@ -34,6 +34,16 @@ public class VersionerTests
     }
 
     [Fact]
+    public async Task A_quick_second_change_of_the_same_size_is_not_missed()
+    {
+        var book = _vault.Filed("Book1.xlsx", "100");
+        _vault.Write("Book1.xlsx", "150");
+        await Store(book);
+        _vault.Write("Book1.xlsx", "160"); // On the test drive, this often has the same modified time.
+        Assert.Equal((VersionOutcome.Stored, 3), await Store(book));
+    }
+
+    [Fact]
     public async Task A_file_that_was_never_filed_gets_no_version()
     {
         var book = _vault.Write("Loose.xlsx", "100");
@@ -47,7 +57,7 @@ public class VersionerTests
         var book = _vault.Filed("Book1.xlsx", "100");
         await Store(book);
         _vault.Write("Book1.xlsx", "150!");
-        var elsewhere = await _vault.Registry.ReserveVersionAsync(1, 1, default);
+        var elsewhere = await _vault.Registry.ReserveVersionAsync(1, 1, "", null, default);
         await _vault.Registry.ConfirmAsync(elsewhere.Id, await FileCopier.HashAsync(book, default), 4, default);
         Assert.Equal((VersionOutcome.Unchanged, 2), await Store(book));
     }
@@ -110,9 +120,9 @@ public class VersionerTests
         var book = Path.Combine(_vault.Paths.Vault, "Book1.xlsx");
         _vault.Journal.Add(book, 1, "a", default);
         File.AppendAllText(_vault.Paths.Journal, "{\"File\":\"Book1.xl");
-        var reloaded = new VersionJournal(_vault.Paths, _vault.Writer);
+        var reloaded = new VersionJournal(_vault.Paths, _vault.Writer, TimeProvider.System);
         Assert.Equal(1, reloaded.DamagedLines);
         reloaded.Add(book, 2, "b", default);
-        Assert.Equal(2, new VersionJournal(_vault.Paths, _vault.Writer).Latest(book)!.Number);
+        Assert.Equal(2, new VersionJournal(_vault.Paths, _vault.Writer, TimeProvider.System).Latest(book)!.Number);
     }
 }

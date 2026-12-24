@@ -13,12 +13,16 @@ public sealed class CloseDetector(FileStamp? settled, TimeSpan settleTime)
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>True when there is nothing to follow up, so the file can be looked at less often.</summary>
+    public bool IsQuiet { get; private set; }
+
     /// <summary>Records the content that has been dealt with, so only a later change matters.</summary>
     public void Settle(FileStamp stamp) => _settled = stamp;
 
     /// <summary>Returns true once each time the workbook is closed, or was changed and left free.</summary>
     public bool Observe(FileStamp? stamp, Func<LockState> ownerFile, Func<LockState> workbook, DateTimeOffset now)
     {
+        IsQuiet = false;
         if (stamp is null) return NotFree(); // Possibly the middle of a save.
 
         switch (ownerFile())
@@ -31,7 +35,11 @@ public sealed class CloseDetector(FileStamp? settled, TimeSpan settleTime)
                 return NotFree();
         }
 
-        if (!_sawOpen && stamp == _settled) return NotFree();
+        if (!_sawOpen && stamp == _settled)
+        {
+            IsQuiet = true;
+            return NotFree();
+        }
 
         if (stamp != _last)
         {

@@ -31,6 +31,14 @@ final class VaultName
         return "{$date}_{$departmentCode}_{$typeCode}_{$subject}".($copy > 1 ? "-{$copy}" : '').".{$extension}";
     }
 
+    /** Drafts sit in their own folder beside the main file, so nobody takes one for the real document. */
+    public static function draft(string $relativePath, int $basedOn, int $draftId): string
+    {
+        $extension = pathinfo($relativePath, PATHINFO_EXTENSION);
+
+        return sprintf('%s/_Drafts/%s_from-v%d_draft-%d.%s', dirname($relativePath), basename($relativePath, '.'.$extension), $basedOn, $draftId, $extension);
+    }
+
     /** Same layout as the Windows app: _History/<file name with extension>/v0002.xlsx beside the main file. */
     public static function version(string $relativePath, int $number): string
     {

@@ -13,6 +13,9 @@ public interface IWorkbookProbe
     /// so call it only when a close is suspected.
     /// </summary>
     LockState CheckWorkbook(string workbook);
+
+    /// <summary>Full paths of the documents open in Office on this PC. Files open on other PCs are not listed.</summary>
+    IReadOnlySet<string> OpenHere();
 }
 
 public sealed record SpeedSample(string Operation, long Bytes, TimeSpan Elapsed);
@@ -24,4 +27,10 @@ public interface ISpeedProbe
 
     /// <summary>Returns no samples when the measurement was skipped.</summary>
     Task<IReadOnlyList<SpeedSample>> MeasureAsync(CancellationToken cancel);
+}
+
+/// <summary>Opens a file in its usual program. Implemented in the Windows-only project.</summary>
+public interface IFileOpener
+{
+    void Open(string path);
 }

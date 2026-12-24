@@ -37,6 +37,8 @@ public sealed record DeviceInfo(long Id, string Name, bool IsActive);
 
 public sealed record SettingsInfo(long? BackupDeviceId, string BackupTime, DateTimeOffset? LastBackupAt);
 
+public sealed record FileInfoRow(long Id, string RelativePath, string Subject, string Status, int CurrentVersion, IReadOnlyList<string> OpenBy);
+
 public sealed record BackupInfo(long Id, string FileName, string Sha256, long Size, string Status);
 
 /// <summary>Talks to Laravel. Renews the 15-minute access token by itself, using the refresh token.</summary>
@@ -58,6 +60,7 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     private sealed record FileReply(long Id, string RelativePath, int CurrentVersion);
     private sealed record VersionReply(long Id, int VersionNo, string RelativePath, string? Sha256);
     private sealed record ReserveReply(FileReply File, VersionReply Version);
+    private sealed record FilePage(IReadOnlyList<FileInfoRow> Data);
     private sealed record Page(IReadOnlyList<FileReply> Data);
 
     /// <summary>Raised on any thread when someone signs in or out, or the session ends.</summary>
@@ -185,13 +188,40 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         return versions!.FirstOrDefault() is { } latest ? new RemoteFile(file.Id, latest.VersionNo, latest.Sha256!) : null;
     }
 
-    public async Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, CancellationToken cancel)
+    public async Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, CancellationToken cancel)
     {
-        // Built from who is asking and after which version, so a retry gets the same number even after a restart.
-        var seed = SHA256.HashData(Encoding.UTF8.GetBytes($"{_device}|{User?.Id}|{fileId}|{after}"));
+        // Built from who is asking and for what, so a retry gets the same number even after a restart.
+        var what = draftId is null ? $"after {after}" : $"draft {draftId}";
+        var seed = SHA256.HashData(Encoding.UTF8.GetBytes($"{_device}|{User?.Id}|{fileId}|{what}"));
         return Reserved((await SendAsync<VersionReply>(HttpMethod.Post, $"files/{fileId}/versions",
-            new { request_key = new Guid(seed.AsSpan(0, 16)) }, cancel))!);
+            new { request_key = new Guid(seed.AsSpan(0, 16)), sha256, draft_id = draftId }, cancel))!);
     }
+
+    public async Task<ReservedVersion> ReserveRestoreAsync(long fileId, Guid key, int from, CancellationToken cancel) =>
+        Reserved((await SendAsync<VersionReply>(HttpMethod.Post, $"files/{fileId}/restore", new { request_key = key, version_no = from }, cancel))!);
+
+    public async Task<DraftInfo> StartDraftAsync(long fileId, Guid key, int basedOn, CancellationToken cancel) =>
+        (await SendAsync<DraftInfo>(HttpMethod.Post, $"files/{fileId}/drafts", new { request_key = key, based_on = basedOn }, cancel))!;
+
+    public Task DiscardDraftAsync(long draftId, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"drafts/{draftId}", new { status = "discarded" }, cancel);
+
+    public Task ReportMissingAsync(string relativePath, bool missing, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, "files/presence", new { path = relativePath, missing }, cancel);
+
+    public Task ReportOpenAsync(IReadOnlyCollection<string> relativePaths, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Put, "sessions", new { paths = relativePaths }, cancel);
+
+    /// <summary>The newest 50 files that match, from Laravel rather than by listing the share (P7).</summary>
+    public async Task<IReadOnlyList<FileInfoRow>> FilesAsync(string? search, bool missingOnly, CancellationToken cancel) =>
+        (await SendAsync<FilePage>(HttpMethod.Get,
+            $"files?search={Uri.EscapeDataString(search ?? "")}{(missingOnly ? "&status=missing" : "")}", null, cancel))!.Data;
+
+    public async Task<IReadOnlyList<VersionInfo>> VersionsAsync(long fileId, CancellationToken cancel) =>
+        (await SendAsync<List<VersionInfo>>(HttpMethod.Get, $"files/{fileId}/versions", null, cancel))!;
+
+    public Task SetChangelogAsync(long versionId, string changelog, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"versions/{versionId}", new { changelog }, cancel);
 
     public Task ConfirmAsync(long versionId, string sha256, long size, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Post, $"versions/{versionId}/confirm", new { sha256, size }, cancel);

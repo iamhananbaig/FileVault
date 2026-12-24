@@ -24,7 +24,8 @@ public static class FileCopier
     /// source no longer has the expected content, or the copy came out wrong.
     /// </summary>
     public static async Task<FileStamp?> CopyCheckedAsync(
-        GuardedWriter writer, string source, string final, string expected, CancellationToken cancel, Func<string, bool>? beforePublish = null)
+        GuardedWriter writer, string source, string final, string expected, CancellationToken cancel,
+        Func<string, bool>? beforePublish = null, Action<string, string>? publish = null)
     {
         var partial = final + GuardedWriter.PartialSuffix;
         await using (var target = writer.CreateOwnFile(partial))
@@ -32,7 +33,7 @@ public static class FileCopier
         if (beforePublish?.Invoke(partial) == false) return null;
         if (await HashAsync(partial, cancel) != expected) return null;
         var stamp = FileStamp.Read(partial);
-        writer.Publish(partial, final);
+        (publish ?? writer.Publish)(partial, final);
         return stamp;
     }
 

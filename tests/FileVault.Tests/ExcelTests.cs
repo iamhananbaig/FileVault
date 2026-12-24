@@ -23,6 +23,8 @@ public class ExcelTests
         _vault.Register(book);
         await using var running = _vault.Watch();
         var service = running.Item;
+        var asked = new List<int>();
+        service.Stored += version => asked.Add(version.Number);
         await TestVault.Until(() => service.Files is [{ State: WatchState.Closed, Version: 1 }], "version 1");
 
         // Several saves in one sitting, with time for a wrong version to appear between them.
@@ -45,7 +47,11 @@ public class ExcelTests
         await TestVault.Quiet();
         Assert.Equal(2, _vault.History(book).Length);
 
+        Assert.Equal([2], asked);
         await running.DisposeAsync();
+        var name = Path.GetFileName(book);
+        Assert.Equal(3, await _vault.NewHistory().RestoreAsync(name, _vault.Registry.Version(name, 1), default));
+        Assert.Equal(100, excel.Read(book));
         Assert.Equal(100, excel.Read(_vault.History(book)[0]));
         Assert.Equal(150, excel.Read(_vault.History(book)[1]));
     }
@@ -60,6 +66,8 @@ public class ExcelTests
         _vault.Register(book);
             await using var running = _vault.Watch();
         var service = running.Item;
+        var asked = new List<int>();
+        service.Stored += version => asked.Add(version.Number);
         await TestVault.Until(() => service.Files is [{ State: WatchState.Closed, Version: 1 }], "version 1");
             excel.Open(book);
             excel.Set(90);

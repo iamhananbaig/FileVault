@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using FileVault.Core;
+
+namespace FileVault.ViewModels;
+
+public sealed record VaultFileRow(FileInfoRow File)
+{
+    public string Name => Path.GetFileName(File.RelativePath);
+    public string Folder => Path.GetDirectoryName(File.RelativePath)!.Replace('\\', '/');
+    public string Status => File.Status == "missing" ? "Missing"
+        : File.OpenBy.Count > 0 ? $"Open: {string.Join(", ", File.OpenBy)}" : $"Version {File.CurrentVersion}";
+}
+
+public sealed record VersionRow(VersionInfo Version)
+{
+    public string Title => Version.BasedOn is { } from ? $"{Version.VersionNo}, based on {from}" : $"{Version.VersionNo}";
+    public string When => Version.StoredAt?.LocalDateTime.ToString("d MMM yyyy, HH:mm") ?? "";
+    public string Changelog => Version.Changelog ?? "Add changelog";
+}
+
+public sealed record DraftRow(Guid Key, string Text, string? Message, bool CanAct, bool CanFinish, bool NeedsAnswer);
+
+/// <summary>Finds filed documents and works with their versions (V5 to V12).</summary>
+public partial class FilesViewModel : ViewModelBase
+{
+    private readonly VaultEngine _engine;
+    private int _searchNumber;
+    private bool _reloading;
+
+    public FilesViewModel(VaultEngine engine) => _engine = engine;
+
+    [ObservableProperty]
+    public partial string Search { get; set; } = "";
+
+    [ObservableProperty]
+    public partial IReadOnlyList<VaultFileRow> Files { get; set; } = [];
+
+    [ObservableProperty]
+    public partial VaultFileRow? Selected { get; set; }
+
+    [ObservableProperty]
+    public partial IReadOnlyList<VersionRow> Versions { get; set; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVersion))]
+    [NotifyCanExecuteChangedFor(nameof(OpenVersionCommand), nameof(EditFromCommand), nameof(AskRestoreCommand), nameof(SaveChangelogCommand))]
+    public partial VersionRow? SelectedVersion { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveChangelogCommand))]
+    public partial string ChangelogText { get; set; } = "";
+
+    /// <summary>The question shown before a restore.</summary>
+    [ObservableProperty]
+    public partial string? RestoreQuestion { get; set; }
+
+    [ObservableProperty]
+    public partial string? Done { get; set; }
+
+    [ObservableProperty]
+    public partial string? MissingText { get; set; }
+
+    [ObservableProperty]
+    public partial IReadOnlyList<DraftRow> Drafts { get; set; } = [];
+
+    public bool HasVersion => SelectedVersion is not null;
+    private bool CanSaveChangelog => HasVersion && !string.IsNullOrWhiteSpace(ChangelogText) && ChangelogText.Trim() != SelectedVersion!.Version.Changelog;
+
+    partial void OnSearchChanged(string value) => _ = SearchSoonAsync();
+
+    partial void OnSelectedChanged(VaultFileRow? value)
+    {
+        if (_reloading) return;
+        Versions = [];
+        SelectedVersion = null;
+        _ = LoadVersionsAsync(null);
+    }
+
+    partial void OnSelectedVersionChanged(VersionRow? value)
+    {
+        ChangelogText = value?.Version.Changelog ?? "";
+        RestoreQuestion = null;
+    }
+
+    /// <summary>Loads the lists again, keeping the selection. Problems are shown, but never stop anything.</summary>
+    public async Task LoadAsync()
+    {
+        try
+        {
+            var number = ++_searchNumber;
+            var files = await _engine.Api.FilesAsync(Search, false, CancellationToken.None);
+            var missing = await _engine.Api.FilesAsync(null, true, CancellationToken.None);
+            if (number != _searchNumber) return; // A newer search is on its way.
+            MissingText = missing.Count == 0 ? null
+                : $"Missing from the vault: {string.Join(", ", missing.Take(3).Select(f => Path.GetFileName(f.RelativePath)))}{(missing.Count > 3 ? $" and {missing.Count - 3} more" : "")}. Restore the last version to bring a file back.";
+
+            var (file, version) = (Selected?.File.Id, SelectedVersion?.Version.Id);
+            var text = ChangelogText;
+            var editing = CanSaveChangelog;
+            _reloading = true; // The list box clears its selection when the list is replaced.
+            Files = files.Select(f => new VaultFileRow(f)).ToList();
+            Selected = Files.FirstOrDefault(f => f.File.Id == file);
+            _reloading = false;
+            if (Selected is null)
+            {
+                Versions = [];
+                return;
+            }
+            await LoadVersionsAsync(version);
+            if (editing && SelectedVersion?.Version.Id == version) ChangelogText = text; // Keep what is being typed.
+        }
+        catch (ApiException error)
+        {
+            Error = error.Message;
+        }
+    }
+
+    /// <summary>Shows drafts from this PC. Called on the screen's thread.</summary>
+    public void RefreshDrafts() => Drafts = _engine.History.Drafts.Select(d => new DraftRow(d.Key,
+        $"Draft of {Path.GetFileName(d.Main)} from version {d.BasedOn}: {Describe(d.State)}", d.Message,
+        d.State is DraftState.Open or DraftState.Offered or DraftState.NeedsAnswer, d.State is DraftState.Open or DraftState.Offered,
+        d.State == DraftState.NeedsAnswer)).ToList();
+
+    private static string Describe(DraftState state) => state switch
+    {
+        DraftState.Starting => "getting ready",
+        DraftState.Open => "open for editing",
+        DraftState.Offered => "saved, not finished",
+        DraftState.Finishing => "waiting to become the next version",
+        _ => "needs your answer",
+    };
+
+    private async Task SearchSoonAsync()
+    {
+        var number = ++_searchNumber;
+        await Task.Delay(300);
+        if (number == _searchNumber) await LoadAsync();
+    }
+
+    private async Task LoadVersionsAsync(long? select)
+    {
+        if (Selected is not { } file) return;
+        try
+        {
+            var versions = await _engine.Api.VersionsAsync(file.File.Id, CancellationToken.None);
+            if (Selected?.File.Id != file.File.Id) return;
+            Versions = versions.Select(v => new VersionRow(v)).ToList();
+            SelectedVersion = Versions.FirstOrDefault(v => v.Version.Id == select) ?? Versions.FirstOrDefault();
+        }
+        catch (ApiException error)
+        {
+            Error = error.Message;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasVersion))]
+    private Task OpenVersionAsync() => ActAsync(null, () => _engine.History.OpenCopyAsync(Selected!.File.RelativePath, SelectedVersion!.Version, CancellationToken.None));
+
+    [RelayCommand(CanExecute = nameof(HasVersion))]
+    private Task EditFromAsync() => ActAsync(null, () => _engine.History.StartDraftAsync(Selected!.File.RelativePath, SelectedVersion!.Version, CancellationToken.None));
+
+    [RelayCommand(CanExecute = nameof(HasVersion))]
+    private void AskRestore() =>
+        RestoreQuestion = $"Make version {SelectedVersion!.Version.VersionNo} the current content of {Selected!.Name}? The content there now stays in the history.";
+
+    [RelayCommand]
+    private void CancelRestore() => RestoreQuestion = null;
+
+    [RelayCommand]
+    private Task RestoreAsync() => ActAsync(null, async () =>
+    {
+        RestoreQuestion = null;
+        var from = SelectedVersion!.Version;
+        var number = await _engine.History.RestoreAsync(Selected!.File.RelativePath, from, CancellationToken.None);
+        SelectedVersion = null; // Show the new version, not the one that was restored.
+        await LoadAsync();
+        Done = $"Version {from.VersionNo} was restored as version {number}.";
+    });
+
+    [RelayCommand(CanExecute = nameof(CanSaveChangelog))]
+    private Task SaveChangelogAsync() => ActAsync("Changelog saved.", async () =>
+    {
+        await _engine.Api.SetChangelogAsync(SelectedVersion!.Version.Id, ChangelogText.Trim(), CancellationToken.None);
+        await LoadVersionsAsync(SelectedVersion.Version.Id);
+    });
+
+    [RelayCommand]
+    private Task ContinueDraftAsync(Guid key) => ActAsync(null, () => _engine.History.ContinueAsync(key, CancellationToken.None));
+
+    [RelayCommand]
+    private Task FinishDraftAsync(Guid key) => ActAsync(null, () => _engine.History.FinishAsync(key, false, CancellationToken.None));
+
+    [RelayCommand]
+    private Task ReplaceWithDraftAsync(Guid key) => ActAsync(null, () => _engine.History.FinishAsync(key, true, CancellationToken.None));
+
+    [RelayCommand]
+    private Task DiscardDraftAsync(Guid key) => ActAsync(null, () => _engine.History.DiscardAsync(key, CancellationToken.None));
+
+    private async Task ActAsync(string? done, Func<Task> action)
+    {
+        Done = null;
+        if (await TryAsync(action) && done is not null) Done = done;
+    }
+}

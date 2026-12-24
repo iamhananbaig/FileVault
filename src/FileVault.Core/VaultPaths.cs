@@ -9,8 +9,8 @@ public sealed class VaultPaths
     public const string HistoryName = "_History";
     public const string TrialName = "_Trial";
 
-    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup"];
-    private static readonly string[] WorkbookExtensions = [".xlsx", ".xlsm", ".xls"];
+    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup", "_Drafts"];
+    private static readonly string[] DocumentExtensions = [".xlsx", ".xlsm", ".xls", ".docx", ".pdf"];
 
     public VaultPaths(string root) => Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
@@ -28,6 +28,12 @@ public sealed class VaultPaths
     public string Queue => Path.Combine(TestPc, "Queue");
     public string QueueRecord => Path.Combine(Queue, "queue.jsonl");
     public string SeenRecord => Path.Combine(Queue, "seen.jsonl");
+    public string OpenRecord => Path.Combine(Queue, "open.jsonl");
+    public string DraftRecord => Path.Combine(Queue, "drafts.jsonl");
+    public string ReplacementRecord => Path.Combine(Queue, "replacements.jsonl");
+
+    /// <summary>Read-only copies of old versions that someone opened to look at.</summary>
+    public string Opened => Path.Combine(TestPc, "Opened");
     public string SettingsRecord => Path.Combine(Queue, "settings.jsonl");
 
     public string Trial => Path.Combine(Root, TrialName);
@@ -51,22 +57,22 @@ public sealed class VaultPaths
     public string HistoryFile(string workbook, int number) =>
         Path.Combine(HistoryFolder(workbook), $"v{number:D4}{Path.GetExtension(workbook)}");
 
-    public static bool IsWorkbook(string path)
+    public static bool IsDocument(string path)
     {
         var name = Path.GetFileName(path);
         return !name.StartsWith("~$", StringComparison.Ordinal)
-            && WorkbookExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
+            && DocumentExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Finds workbooks, skipping the app's own folders and anything reached through a link.</summary>
-    public IEnumerable<string> FindWorkbooks()
+    /// <summary>Finds documents, skipping the app's own folders and anything reached through a link.</summary>
+    public IEnumerable<string> FindDocuments()
     {
         var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
         var pending = new Stack<string>([Vault]);
         while (pending.TryPop(out var folder))
         {
             foreach (var file in Directory.EnumerateFiles(folder, "*", options))
-                if (IsWorkbook(file)) yield return file;
+                if (IsDocument(file)) yield return file;
             foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
                 if (!AppFolders.Contains(Path.GetFileName(child), StringComparer.OrdinalIgnoreCase)) pending.Push(child);
         }

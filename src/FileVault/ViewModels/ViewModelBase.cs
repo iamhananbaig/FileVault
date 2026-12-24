@@ -24,7 +24,7 @@ public abstract partial class ViewModelBase : ObservableObject
             await action();
             return true;
         }
-        catch (Exception error) when (error is ApiException or System.IO.IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is ApiException or System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
         {
             Error = error.Message;
             return false;

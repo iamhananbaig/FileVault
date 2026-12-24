@@ -47,6 +47,7 @@ public partial class App : Application
     private static void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
     {
         main.AskRequested += popup => new FilingWindow(popup).Show();
+        main.ChangelogRequested += popup => new ChangelogWindow(popup).Show();
 
         // Covers closing the window, and Windows shutting down (P9).
         var closing = false;
@@ -70,7 +71,7 @@ public partial class App : Application
     {
         var paths = new VaultPaths(VaultPaths.TestFolder);
         var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }; // ApiClient sets its own limits.
-        return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(),
+        return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(), new ShellFileOpener(),
             writer => [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],
             new EngineOptions(), TimeProvider.System);
     }

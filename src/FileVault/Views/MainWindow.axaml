@@ -134,10 +134,90 @@
                         </Grid>
                     </TabItem>
 
-                    <TabItem Header="Versions">
+                    <TabItem Header="Files and history">
+                        <Grid DataContext="{Binding Files}" x:DataType="vm:FilesViewModel" x:Name="FilesPage"
+                              RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,24,*">
+                            <StackPanel Grid.ColumnSpan="3" Spacing="6">
+                                <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                <TextBlock Classes="error" Text="{Binding MissingText}" IsVisible="{Binding MissingText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                <TextBlock Text="{Binding Done}" IsVisible="{Binding Done, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                <ItemsControl ItemsSource="{Binding Drafts}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:DraftRow">
+                                            <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                                    <TextBlock Classes="quiet" Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanAct}">
+                                                    <Button Content="Continue editing" CommandParameter="{Binding Key}" Command="{Binding #FilesPage.((vm:FilesViewModel)DataContext).ContinueDraftCommand}" />
+                                                    <Button Classes="accent" Content="Finish" IsVisible="{Binding CanFinish}" CommandParameter="{Binding Key}" Command="{Binding #FilesPage.((vm:FilesViewModel)DataContext).FinishDraftCommand}" />
+                                                    <Button Classes="accent" Content="Replace with draft" IsVisible="{Binding NeedsAnswer}" CommandParameter="{Binding Key}" Command="{Binding #FilesPage.((vm:FilesViewModel)DataContext).ReplaceWithDraftCommand}" />
+                                                    <Button Content="Discard draft" CommandParameter="{Binding Key}" Command="{Binding #FilesPage.((vm:FilesViewModel)DataContext).DiscardDraftCommand}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <TextBox Grid.Row="1" Margin="0,12,0,8" Text="{Binding Search}" PlaceholderText="Search names, subjects and changelogs" AutomationProperties.Name="Search files" />
+                            <Panel Grid.Row="2">
+                                <TextBlock Classes="quiet" Text="No filed documents match." IsVisible="{Binding !Files.Count}" />
+                                <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:VaultFileRow">
+                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                                <TextBlock Grid.Row="1" Classes="quiet" Text="{Binding Folder}" />
+                                                <TextBlock Grid.Column="1" Grid.RowSpan="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Status}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Panel>
+
+                            <TextBlock Grid.Row="1" Grid.Column="2" Classes="heading" Text="{Binding Selected.Name, FallbackValue='Choose a file to see its versions'}" TextTrimming="CharacterEllipsis" />
+                            <Grid Grid.Row="2" Grid.Column="2" RowDefinitions="*,Auto" IsVisible="{Binding !!Versions.Count}">
+                                <ListBox ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:VersionRow">
+                                            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto">
+                                                <TextBlock Grid.RowSpan="2" FontWeight="SemiBold" Text="{Binding Title}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Changelog}" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="quiet">
+                                                    <Run Text="{Binding When, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Version.UserName, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <StackPanel Grid.Row="1" Spacing="8" Margin="0,8,0,0" IsVisible="{Binding HasVersion}">
+                                    <Grid ColumnDefinitions="*,8,Auto">
+                                        <TextBox Text="{Binding ChangelogText}" MaxLength="1000" PlaceholderText="What changed in this version?" AutomationProperties.Name="Changelog" />
+                                        <Button Grid.Column="2" Content="Save changelog" Command="{Binding SaveChangelogCommand}" />
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding !IsBusy}">
+                                        <Button Content="Open read-only" Command="{Binding OpenVersionCommand}" />
+                                        <Button Content="Edit from this version" Command="{Binding EditFromCommand}" />
+                                        <Button Content="Restore…" Command="{Binding AskRestoreCommand}" />
+                                    </StackPanel>
+                                    <StackPanel Spacing="8" IsVisible="{Binding RestoreQuestion, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                        <TextBlock Text="{Binding RestoreQuestion}" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button Classes="accent" Content="Restore" Command="{Binding RestoreCommand}" />
+                                            <Button Content="Cancel" Command="{Binding CancelRestoreCommand}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Activity">
                         <Grid RowDefinitions="Auto,*,Auto,*" ColumnDefinitions="3*,20,2*">
                             <TextBlock Grid.ColumnSpan="3" Classes="quiet" Text="{Binding VersionStatus}" />
-                            <ListBox Grid.Row="1" Grid.ColumnSpan="3" ItemsSource="{Binding Files}">
+                            <ListBox Grid.Row="1" Grid.ColumnSpan="3" ItemsSource="{Binding Watched}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="vm:FileRow">
                                         <Grid ColumnDefinitions="*,140,100">
@@ -210,7 +290,7 @@
                     <TabItem Header="Settings" IsVisible="{Binding IsAdmin}">
                         <StackPanel DataContext="{Binding Settings}" Width="420" HorizontalAlignment="Left" Spacing="10">
                             <TextBlock Classes="heading" Text="Nightly database backup" />
-                            <TextBlock Classes="quiet" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked." />
+                            <TextBlock Classes="quiet" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked. It also stores versions of files changed on PCs without File Vault." />
                             <TextBlock Text="PC that makes the backup" />
                             <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding BackupPc}" HorizontalAlignment="Stretch" PlaceholderText="Choose a PC">
                                 <ComboBox.ItemTemplate>

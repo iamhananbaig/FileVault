@@ -63,4 +63,24 @@ public class GuardedWriterTests
         var second = _vault.Writer.MoveToRecovery(_vault.Download("Book1.xlsx", "two"));
         Assert.Equal(["one", "two"], new[] { first, second }.Select(File.ReadAllText));
     }
+
+    [Fact]
+    public void Replaces_a_main_file_only_when_its_content_is_stored()
+    {
+        var main = _vault.Write("Book1.xlsx", "stored");
+        var stored = FileStamp.Read(main);
+        var partial = main + GuardedWriter.PartialSuffix;
+        File.WriteAllText(partial, "older version");
+        _vault.Write("Book1.xlsx", "newer than the stored version");
+        Assert.Throws<IOException>(() => _vault.Writer.ReplaceMain(partial, main, stored));
+        Assert.Throws<IOException>(() => _vault.Writer.ReplaceMain(partial, main, null));
+        Assert.Equal("newer than the stored version", File.ReadAllText(main));
+
+        var history = _vault.Paths.HistoryFile(main, 1);
+        Directory.CreateDirectory(Path.GetDirectoryName(history)!);
+        File.WriteAllText(history, "kept");
+        File.WriteAllText(history + GuardedWriter.PartialSuffix, "x");
+        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.ReplaceMain(history + GuardedWriter.PartialSuffix, history, FileStamp.Read(history)));
+        Assert.Throws<UnauthorizedAccessException>(() => _vault.Writer.MakeReadOnly(main));
+    }
 }

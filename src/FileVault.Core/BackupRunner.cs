@@ -44,6 +44,9 @@ public sealed class BackupRunner(
 
     public bool IsLate { get; private set; }
 
+    /// <summary>True when another PC was chosen for the nightly work, so this one can leave outside changes to it.</summary>
+    public bool ChosenElsewhere { get; private set; }
+
     public void WakeUp() => _wake.Release();
 
     public async Task RunAsync(CancellationToken cancel)
@@ -70,6 +73,7 @@ public sealed class BackupRunner(
     private async Task CheckAsync(CancellationToken cancel)
     {
         var settings = await api.SettingsAsync(cancel);
+        ChosenElsewhere = settings.BackupDeviceId is not null && settings.BackupDeviceId != api.DeviceId;
         var now = time.GetLocalNow().DateTime;
         var last = settings.LastBackupAt is { } at ? TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).DateTime : (DateTime?)null;
         SetStatus(settings.BackupDeviceId is null ? "Choose the PC that makes the nightly backup."

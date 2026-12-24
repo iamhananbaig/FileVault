@@ -20,7 +20,7 @@ public class VersionWatcherTests
         await TestVault.Until(() => running.Item.Files is [{ State: WatchState.Closed, Version: 0 or 1 }], "the file");
         using (Hold(Owner(book)))
         {
-            await TestVault.Until(() => running.Item.Files[0].State == WatchState.Open, "open");
+            await TestVault.Until(() => running.Item.Files[0].State == WatchState.OpenElsewhere, "open");
             _vault.Write("Book1.xlsx", "150!");
             await TestVault.Quiet();
             Assert.Single(_vault.History(book));
@@ -40,16 +40,51 @@ public class VersionWatcherTests
         await TestVault.Until(() => _vault.History(book).Length == 2, "version 2");
     }
 
-    [Fact]
-    public async Task A_change_made_while_stopped_is_logged_but_not_versioned()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_made_while_stopped_becomes_a_version_and_asks_only_if_it_was_open_here(bool openHere)
     {
         var book = _vault.Filed("Book1.xlsx", "100");
-        await _vault.Versioner.StoreAsync(book, default);
-        _vault.Write("Book1.xlsx", "150!");
+        await using (var first = _vault.Watch())
+        {
+            await TestVault.Until(() => first.Item.Files is [{ State: WatchState.Closed, Version: 1 }], "the file");
+            if (openHere)
+            {
+                _vault.Probe.Open(book);
+                await TestVault.Until(() => first.Item.Files[0].State == WatchState.Open, "open");
+            }
+        }
+        _vault.Probe.Close(book); // The power cut.
+        _vault.Write("Book1.xlsx", "90");
+        await using var second = _vault.Watch();
+        var asked = new List<StoredVersion>();
+        second.Item.Stored += asked.Add;
+        await TestVault.Until(() => _vault.History(book).Length == 2, "version 2");
+        await TestVault.Until(() => second.Item.Files[0].State == WatchState.Closed, "closed");
+        Assert.Equal(openHere ? [2] : [], asked.Select(a => a.Number));
+    }
+
+    [Fact]
+    public async Task Reports_a_missing_file_and_its_return()
+    {
+        var book = _vault.Filed("Book1.xlsx", "100");
         await using var running = _vault.Watch();
-        await TestVault.Until(() => _vault.Logs.Activity.Recent.Any(l => l.Contains("while File Vault was not running")), "the note");
-        await TestVault.Quiet();
-        Assert.Single(_vault.History(book));
+        await TestVault.Until(() => running.Item.Files is [{ State: WatchState.Closed, Version: 1 }], "the file");
+        File.Move(book, book + ".away");
+        await TestVault.Until(() => _vault.Registry.Missing.GetValueOrDefault("Book1.xlsx"), "the report");
+        File.Move(book + ".away", book);
+        await TestVault.Until(() => !_vault.Registry.Missing["Book1.xlsx"], "the return");
+    }
+
+    [Fact]
+    public async Task A_pdf_changed_outside_gets_a_version_too()
+    {
+        var file = _vault.Filed("Letter.pdf", "100");
+        await using var running = _vault.Watch();
+        await TestVault.Until(() => running.Item.Files is [{ State: WatchState.Closed, Version: 1 }], "the file");
+        _vault.Write("Letter.pdf", "150!");
+        await TestVault.Until(() => _vault.History(file).Length == 2, "version 2");
     }
 
     [Fact]

@@ -1,32 +1,53 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 
 namespace FileVault.Core;
 
-public enum WatchState { Closed, Open, Storing, Retrying, Missing, NotFiled }
+public enum WatchState { Closed, Open, OpenElsewhere, Storing, Retrying, Missing, NotFiled }
 
 public sealed record WatchedFile(string Name, WatchState State, int Version);
 
-/// <summary>Watches filed workbooks and stores a version after each changed close.</summary>
+/// <summary>Remembers across a power cut that a file was open here (V3).</summary>
+public sealed record OpenRecord(string File, bool IsOpen);
+
+/// <summary>
+/// Watches filed documents and stores a version after each changed close. The PC where the file was open
+/// does it at once. Changes made elsewhere, perhaps on a PC without File Vault, are picked up later (V4).
+/// </summary>
 public sealed class VersionWatcher(
-    VaultPaths paths, IWorkbookProbe probe, Versioner versioner, VersionJournal journal, TrialLogs logs,
-    SemaphoreSlim transfer, EngineOptions options, TimeProvider time)
+    VaultPaths paths, GuardedWriter writer, IWorkbookProbe probe, Versioner versioner, VersionJournal journal, IVersionRegistry registry,
+    TrialLogs logs, SemaphoreSlim transfer, EngineOptions options, Func<bool> anotherPcCollects, TimeProvider time)
 {
+    private static readonly TimeSpan ReportEvery = TimeSpan.FromMinutes(4);
+
     private sealed class Tracked(string path, CloseDetector detector)
     {
         public string Path { get; } = path;
         public CloseDetector Detector { get; } = detector;
         public WatchState State;
+        public bool OpenedHere;
+        public DateTimeOffset NextLook;
+        public DateTimeOffset? DueAt;
         public DateTimeOffset RetryAt;
+        public DateTimeOffset? MissingSince;
+        public bool MissingReported;
         public int Failures;
     }
 
+    private readonly RecordFile<OpenRecord> _open = new(paths.OpenRecord, writer, r => r.File);
     private readonly Channel<Tracked> _closed = Channel.CreateUnbounded<Tracked>();
     private readonly Dictionary<string, Tracked> _files = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _touched = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
     private volatile bool _discoverNow = true;
-    private bool _firstScan = true;
+    private Task _reporting = Task.CompletedTask;
+    private string _reported = "";
+    private DateTimeOffset _reportAgain;
 
     public event Action? Changed;
+
+    /// <summary>An edit made on this PC became a version.</summary>
+    public event Action<StoredVersion>? Stored;
 
     public string Status { get; private set; } = "Starting";
 
@@ -53,13 +74,16 @@ public sealed class VersionWatcher(
             {
                 // Checked first: with the share down, every file would look deleted.
                 if (!Directory.Exists(paths.Vault)) throw new IOException("Folder not found.");
+                foreach (var path in journal.Paths) Track(path);
                 if (_discoverNow || time.GetUtcNow() >= nextDiscover)
                 {
                     _discoverNow = false;
                     nextDiscover = time.GetUtcNow() + options.Discover;
-                    Discover();
+                    foreach (var path in paths.FindDocuments()) Track(path);
                 }
-                Poll();
+                var openHere = probe.OpenHere();
+                Look(openHere, cancel);
+                ReportOpen(openHere, cancel);
                 logs.Activity.Flush();
                 logs.Speeds.Flush();
                 SetStatus($"Watching {paths.Vault}");
@@ -72,14 +96,20 @@ public sealed class VersionWatcher(
         }
     }
 
-    /// <summary>File events only make discovery quicker. Polling finds everything without them.</summary>
+    /// <summary>File events only make things quicker. Regular looks find everything without them.</summary>
     private FileSystemWatcher? CreateWatcher()
     {
         try
         {
-            var watcher = new FileSystemWatcher(paths.Vault) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName };
-            watcher.Created += (_, e) => _discoverNow |= VaultPaths.IsWorkbook(e.FullPath);
-            watcher.Renamed += (_, e) => _discoverNow |= VaultPaths.IsWorkbook(e.FullPath);
+            var watcher = new FileSystemWatcher(paths.Vault)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+            watcher.Created += (_, e) => Touch(e.FullPath, true);
+            watcher.Renamed += (_, e) => Touch(e.FullPath, true);
+            watcher.Changed += (_, e) => Touch(e.FullPath, false);
+            watcher.Deleted += (_, e) => Touch(e.FullPath, false);
             watcher.EnableRaisingEvents = true;
             return watcher;
         }
@@ -87,53 +117,120 @@ public sealed class VersionWatcher(
         {
             return null;
         }
-    }
 
-    private void Discover()
-    {
-        foreach (var path in paths.FindWorkbooks())
+        void Touch(string path, bool mayBeNew)
         {
-            lock (_gate) if (_files.ContainsKey(path)) continue;
-
-            var latest = journal.Latest(path);
-            var stamp = FileStamp.Read(path);
-            // Without a record on this PC, the file is checked against Laravel once it is free. A file that turns
-            // up later was filed while we were running, so any change since then needs a version.
-            var file = new Tracked(path, new CloseDetector(latest is null ? null : _firstScan ? stamp : latest.Stamp, options.Settle));
-            lock (_gate) _files.Add(path, file);
-            if (_firstScan && latest is not null && stamp != latest.Stamp)
-                logs.Note($"{paths.Relative(path)} changed while File Vault was not running. The next close will version it.");
-            Changed?.Invoke();
+            // Excel's ~$Book1.xlsx means Book1.xlsx was opened.
+            var name = Path.GetFileName(path);
+            if (name.StartsWith("~$", StringComparison.Ordinal)) path = Path.Combine(Path.GetDirectoryName(path)!, name[2..]);
+            else if (mayBeNew) _discoverNow |= VaultPaths.IsDocument(path);
+            _touched[path] = true;
         }
-        _firstScan = false;
     }
 
-    private void Poll()
+    private void Track(string path)
+    {
+        lock (_gate) if (_files.ContainsKey(path)) return;
+
+        // Settled at the last version, so a change made while File Vault was off is found now (V3).
+        // Without a record on this PC, the file is checked against Laravel once it is free.
+        var latest = journal.Latest(path);
+        var changed = latest is null || FileStamp.Read(path) != latest.Stamp;
+        var file = new Tracked(path, new CloseDetector(latest?.Stamp, options.Settle))
+        {
+            OpenedHere = changed && _open.Find(paths.Relative(path)) is { IsOpen: true },
+        };
+        if (latest is { IsCertain: false }) file.DueAt = time.GetUtcNow() + FileStamp.Fresh;
+        if (file.OpenedHere) logs.Note($"{paths.Relative(path)}: was open here when File Vault stopped, checking it");
+        lock (_gate) _files.Add(path, file);
+        Changed?.Invoke();
+    }
+
+    private void Look(IReadOnlySet<string> openHere, CancellationToken cancel)
     {
         List<Tracked> files;
         lock (_gate) files = _files.Values.Where(f => f.State != WatchState.Storing).ToList();
+        var now = time.GetUtcNow();
 
         foreach (var file in files)
         {
             if (file.State == WatchState.Retrying)
             {
-                if (time.GetUtcNow() >= file.RetryAt) Queue(file);
+                if (now >= file.RetryAt) Queue(file);
                 continue;
             }
 
+            // Most files are closed and unchanged, so the share is asked about them only now and then.
+            var isOpenHere = openHere.Contains(file.Path);
+            if (file.Detector.IsQuiet && file.DueAt is null && !isOpenHere && !_touched.TryRemove(file.Path, out _) && now < file.NextLook) continue;
+            file.NextLook = now + options.Look;
+
             var stamp = FileStamp.Read(file.Path);
             var closed = file.Detector.Observe(stamp,
-                () => probe.CheckOwnerFile(file.Path), () => probe.CheckWorkbook(file.Path), time.GetUtcNow());
+                () => isOpenHere ? LockState.InUse : probe.CheckOwnerFile(file.Path), () => probe.CheckWorkbook(file.Path), now);
 
-            if (closed) Queue(file);
+            CheckMissing(file, stamp is null, now, cancel);
+            if (isOpenHere && !file.OpenedHere)
+            {
+                file.OpenedHere = true;
+                _open.Save(new OpenRecord(paths.Relative(file.Path), true));
+            }
+            if (file.Detector.IsOpen) file.DueAt = null;
+            else if (closed && file.OpenedHere) file.DueAt = now;
+            else if (closed) file.DueAt ??= now + (anotherPcCollects() ? options.CollectLate : options.Collect);
+
+            if (file.DueAt <= now) Queue(file);
             else if (stamp is null) SetState(file, WatchState.Missing);
-            else if (file.Detector.IsOpen) SetState(file, WatchState.Open);
+            else if (file.Detector.IsOpen) SetState(file, isOpenHere ? WatchState.Open : WatchState.OpenElsewhere);
             else if (file.State != WatchState.NotFiled) SetState(file, WatchState.Closed);
+        }
+    }
+
+    /// <summary>Waits a little before reporting, because every save removes the file for a moment.</summary>
+    private void CheckMissing(Tracked file, bool missing, DateTimeOffset now, CancellationToken cancel)
+    {
+        file.MissingSince = missing ? file.MissingSince ?? now : null;
+        if (missing == file.MissingReported || (missing && now - file.MissingSince < options.Look) || journal.Latest(file.Path) is null) return;
+        file.MissingReported = missing;
+        _ = ReportAsync();
+
+        async Task ReportAsync()
+        {
+            try { await registry.ReportMissingAsync(paths.Relative(file.Path), missing, cancel); }
+            catch (Exception) when (!cancel.IsCancellationRequested) { file.MissingReported = !missing; } // Tried again at the next look.
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private void ReportOpen(IReadOnlySet<string> openHere, CancellationToken cancel)
+    {
+        if (!_reporting.IsCompleted) return;
+        List<string> open;
+        lock (_gate) open = openHere.Where(_files.ContainsKey).Select(paths.Relative).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var key = string.Join('|', open);
+        var now = time.GetUtcNow();
+        if (key == _reported && (open.Count == 0 || now < _reportAgain)) return;
+        _reporting = ReportAsync();
+
+        async Task ReportAsync()
+        {
+            try
+            {
+                await registry.ReportOpenAsync(open, cancel);
+                (_reported, _reportAgain) = (key, now + ReportEvery);
+            }
+            catch (Exception) when (!cancel.IsCancellationRequested)
+            {
+                // Only used to show who has a file open, so it never stops anything else.
+                await Task.Delay(options.FirstRetry, time, cancel).ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+            catch (OperationCanceledException) { }
         }
     }
 
     private void Queue(Tracked file)
     {
+        file.DueAt = null;
         SetState(file, WatchState.Storing);
         _closed.Writer.TryWrite(file);
     }
@@ -152,16 +249,24 @@ public sealed class VersionWatcher(
                 switch (result.Outcome)
                 {
                     case VersionOutcome.Stored:
-                        logs.Note($"{name}: stored version {result.Number}");
+                        logs.Note($"{name}: stored version {result.Number}{(file.OpenedHere ? "" : ", changed outside this PC")}");
                         if (result.CopyTime > TimeSpan.Zero) logs.Speed(new SpeedSample("version-copy", result.Stamp.Size, result.CopyTime));
+                        if (file.OpenedHere) Stored?.Invoke(new StoredVersion(result.VersionId, Path.GetFileName(file.Path), result.Number));
                         break;
-                    case VersionOutcome.Unchanged:
-                        logs.Note($"{name}: no change, still version {result.Number}");
+                    case VersionOutcome.Unchanged when file.OpenedHere:
+                        logs.Note($"{name}: closed without a change, still version {result.Number}");
                         break;
-                    default:
+                    case VersionOutcome.NotFiled:
                         logs.Note($"{name}: was put here without being filed, so it has no versions");
                         break;
                 }
+                if (file.OpenedHere)
+                {
+                    file.OpenedHere = false;
+                    _open.Save(new OpenRecord(name, false));
+                }
+                if (result.Outcome == VersionOutcome.Stored && result.Stamp.IsFreshAt(time.GetUtcNow().UtcDateTime))
+                    file.DueAt = time.GetUtcNow() + FileStamp.Fresh; // Compare the content once more.
                 SetState(file, result.Outcome == VersionOutcome.NotFiled ? WatchState.NotFiled : WatchState.Closed);
             }
             catch (Exception error) when (Retry.IsTemporary(error) || error is ApiException)

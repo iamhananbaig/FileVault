@@ -148,12 +148,14 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
     private VaultEngine NewEngine()
     {
         var engine = new VaultEngine(_vault.Paths, new ExcelWorkbookProbe(), new ApiClient(new HttpClient(_network, false), _tokens),
-            null, _ => [], TestVault.Fast, TimeProvider.System);
+            null, new TestOpener(), _ => [], TestVault.Fast, TimeProvider.System);
         engine.Start();
         return engine;
     }
 
     private static async Task<long> ReplyType(ApiClient api) => (await api.DepartmentsAsync(default)).Single(d => d.Code == "TAX").Types[0].Id;
+
+    private static string Fingerprint() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 
     private static FilingRequest Request(long type, string subject) => new(Guid.NewGuid(), type, new DateOnly(2026, 12, 23), subject, "xlsx");
 
@@ -194,9 +196,9 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         for (var round = 0; round < 8; round++)
         {
             var latest = file.LatestNumber;
-            var both = await Task.WhenAll(pcs.Select(pc => pc.ReserveVersionAsync(file.Id, latest, default)));
+            var both = await Task.WhenAll(pcs.Select(pc => pc.ReserveVersionAsync(file.Id, latest, Fingerprint(), null, default)));
             Assert.Equal([latest + 1, latest + 2], both.Select(v => v.Number).Order());
-            foreach (var version in both) await pcs[0].ConfirmAsync(version.Id, new string('b', 64), 1, default);
+            foreach (var version in both) await pcs[0].ConfirmAsync(version.Id, Fingerprint(), 1, default);
             file = (await pcs[0].FindAsync(files[0].RelativePath, default))!;
         }
     }
@@ -216,6 +218,40 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         File.WriteAllText(main, "150!");
         await TestVault.Until(() => engine.Versions.Files is [{ State: WatchState.Closed, Version: 2 }], "version 2");
         Assert.Equal(2, _vault.History(main).Length);
+    }
+
+    [Fact]
+    public async Task Restores_drafts_and_changelogs_work_with_the_real_api()
+    {
+        await using var engine = NewEngine();
+        await engine.LoginAsync(server.Url(), "admin@test.local", "password12");
+        engine.File(_vault.Download("Book1.xlsx", "one"), await ReplyType(engine.Api), new DateOnly(2026, 12, 23), "History");
+        await TestVault.Until(() => engine.Queue.Items[0].State == FilingState.Filed, "filed");
+        var relative = engine.Queue.Items[0].Reserved!.RelativePath;
+        var main = _vault.Paths.FromRelative(relative);
+        File.WriteAllText(main, "two");
+        await TestVault.Until(() => engine.Versions.Files is [{ State: WatchState.Closed, Version: 2 }], "version 2");
+
+        var row = (await engine.Api.FilesAsync("history", false, default)).Single(f => f.RelativePath == relative);
+        var versions = await engine.Api.VersionsAsync(row.Id, default);
+        _network.LoseNext = "/restore";
+        await Assert.ThrowsAsync<ApiException>(() => engine.History.RestoreAsync(relative, versions[1], default));
+        Assert.Equal("two", File.ReadAllText(main));
+        var restored = await engine.History.RestoreAsync(relative, versions[1], default);
+        Assert.Equal("one", File.ReadAllText(main));
+
+        await engine.History.StartDraftAsync(relative, versions[0], default);
+        var draft = _vault.Paths.FromRelative(engine.History.Drafts[0].RelativePath);
+        File.WriteAllText(draft, "two, edited");
+        await TestVault.Until(() => engine.History.Drafts.Count == 0, "the draft to finish");
+        Assert.Equal("two, edited", File.ReadAllText(main));
+
+        versions = await engine.Api.VersionsAsync(row.Id, default);
+        Assert.Equal((restored + 1, 2), (versions[0].VersionNo, versions[0].BasedOn!.Value));
+        Assert.Equal((1, "Restored from 1", "Test Admin"), (versions[1].RestoredFrom!.Value, versions[1].Changelog, versions[1].UserName));
+        await engine.Api.SetChangelogAsync(versions[0].Id, "Corrected input tax", default);
+        Assert.Single(await engine.Api.FilesAsync("corrected input", false, default));
+        Assert.Null(engine.Fault);
     }
 
     [Fact]
@@ -287,7 +323,7 @@ public sealed class ApiOutageTests
         var tokens = new MemoryTokenStore();
         VaultEngine NewEngine()
         {
-            var engine = new VaultEngine(vault.Paths, new ExcelWorkbookProbe(), new ApiClient(new HttpClient(), tokens), null, _ => [], TestVault.Fast, TimeProvider.System);
+            var engine = new VaultEngine(vault.Paths, new ExcelWorkbookProbe(), new ApiClient(new HttpClient(), tokens), null, new TestOpener(), _ => [], TestVault.Fast, TimeProvider.System);
             engine.Start();
             return engine;
         }

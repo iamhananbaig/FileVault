@@ -5,7 +5,7 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 ## Current scope
 
-**Phases 1 (trial) and 2 (filing) are built. Phase 3 (versions, V1 to V12) is in progress.**
+**Phases 1 (trial), 2 (filing) and 3 (versions) are built.**
 Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker and MySQL tests (to be done on Linux). Both must pass before any real use.
 Do not build anything from later phases (unfiled reminders, Outlook drag, cases) until the user says so.
 
@@ -41,6 +41,10 @@ These rules are about the app and its tests. Source code and build output stay i
 - Run it in the background. Never block the UI thread, because the real share is slow at times.
 - A version counts as stored only after the copy's SHA-256 matches the source.
 - Do not rely on `FileSystemWatcher` alone, because it can miss events on network shares. Back it up with polling.
+- Replace a main file only through `GuardedWriter.ReplaceMain`, after its current content is stored as a version. Compare the content itself just before replacing.
+- Do not trust an equal size and modified time when the time is under 3 seconds old. exFAT rounds it to 2 seconds.
+- Ask "is this the same content?" through `SameContent`, never by hash alone. Excel changes 8 bytes in an `.xls` just by opening it.
+- To tell whether a file is open on this PC, use `IWorkbookProbe.OpenHere`. Lock checks cannot tell this PC from another.
 
 ## Commands
 

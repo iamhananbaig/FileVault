@@ -4,7 +4,18 @@ public sealed record EngineOptions
 {
     public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(4);
-    public TimeSpan Discover { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>How often a closed, unchanged file is looked at, unless a file event comes first.</summary>
+    public TimeSpan Look { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How often the folders are listed to find new files.</summary>
+    public TimeSpan Discover { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Wait before versioning a change made outside this PC, so the PC that made it can go first.</summary>
+    public TimeSpan Collect { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>The same wait when another PC was chosen for this work. It is only a fallback then (P8).</summary>
+    public TimeSpan CollectLate { get; init; } = TimeSpan.FromHours(1);
+
     public TimeSpan Measure { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan FirstRetry { get; init; } = TimeSpan.FromSeconds(10);
 }
@@ -27,7 +38,7 @@ public sealed class VaultEngine : IAsyncDisposable
     private Task _running = Task.CompletedTask;
 
     /// <summary>Throws IOException when the folder cannot be reached, or File Vault is already running on it.</summary>
-    public VaultEngine(VaultPaths paths, IWorkbookProbe probe, ApiClient api, IPowerGuard? power,
+    public VaultEngine(VaultPaths paths, IWorkbookProbe probe, ApiClient api, IPowerGuard? power, IFileOpener opener,
         Func<GuardedWriter, IEnumerable<ISpeedProbe>> speedProbes, EngineOptions options, TimeProvider time)
     {
         // Never create the top folder: if it is missing, the drive or share is not connected.
@@ -41,13 +52,15 @@ public sealed class VaultEngine : IAsyncDisposable
         Logs = new TrialLogs(paths, _writer, time);
         _settings = new RecordFile<AppSettings>(paths.SettingsRecord, _writer, _ => "settings");
         if (_settings.All.Count == 0) _settings.Save(new AppSettings(Guid.NewGuid()));
-        var journal = new VersionJournal(paths, _writer);
+        var journal = new VersionJournal(paths, _writer, time);
         if (journal.DamagedLines > 0) Logs.Note($"Skipped {journal.DamagedLines} damaged line(s) in the version record");
 
         Queue = new FilingQueue(paths, _writer, api, journal, Logs, _transfer, options.FirstRetry, time);
         Downloads = new DownloadWatcher(paths, _writer, probe, options.Poll, time);
-        Versions = new VersionWatcher(paths, probe, new Versioner(paths, _writer, journal, api, time), journal, Logs, _transfer, options, time);
         Backup = new BackupRunner(paths, _writer, api, Logs, _transfer, power, time);
+        var versioner = new Versioner(paths, _writer, journal, api, time);
+        Versions = new VersionWatcher(paths, _writer, probe, versioner, journal, api, Logs, _transfer, options, () => Backup.ChosenElsewhere, time);
+        History = new HistoryService(paths, _writer, api, journal, versioner, probe, opener, Logs, _transfer, options, time);
         _speedProbes = speedProbes(_writer).ToList();
 
         api.Changed += () =>
@@ -62,6 +75,7 @@ public sealed class VaultEngine : IAsyncDisposable
     public FilingQueue Queue { get; }
     public DownloadWatcher Downloads { get; }
     public VersionWatcher Versions { get; }
+    public HistoryService History { get; }
     public BackupRunner Backup { get; }
     public AppSettings Settings => _settings.All[0];
 
@@ -76,7 +90,7 @@ public sealed class VaultEngine : IAsyncDisposable
         _running = Task.Run(async () =>
         {
             List<Task> tasks = [Queue.RunAsync(_stop.Token), Downloads.RunAsync(_stop.Token),
-                Versions.RunAsync(_stop.Token), Backup.RunAsync(_stop.Token)];
+                Versions.RunAsync(_stop.Token), History.RunAsync(_stop.Token), Backup.RunAsync(_stop.Token)];
             if (_speedProbes.Count > 0) tasks.Add(MeasureAsync(_stop.Token));
 
             // None of these end by themselves, so the first to finish was either stopped or broke.

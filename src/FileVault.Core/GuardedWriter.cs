@@ -4,8 +4,9 @@ namespace FileVault.Core;
 
 /// <summary>
 /// The only class allowed to write. It refuses any path outside the test folder, can only overwrite the
-/// app's own working files, and has no way to delete anything. The one user file it can move is an
-/// original that has been filed, from Downloads or Desktop to Recovery (F7).
+/// app's own working files, and has no way to delete anything. It touches user files in two cases only: it
+/// moves a filed original to Recovery (F7), and replaces a main file whose content is already stored as a
+/// version (V6, V9).
 /// </summary>
 public sealed class GuardedWriter(VaultPaths paths)
 {
@@ -55,6 +56,29 @@ public sealed class GuardedWriter(VaultPaths paths)
         File.Move(partial, final, overwrite: false);
     }
 
+    /// <summary>
+    /// Replaces a main file with a checked copy. The caller passes the stamp of the content it has stored as
+    /// a version, or null if the file is missing. Anything newer is never overwritten, and Windows refuses
+    /// the move while Excel has the file open.
+    /// </summary>
+    public void ReplaceMain(string partial, string main, FileStamp? stored)
+    {
+        partial = Resolve(partial);
+        main = Resolve(main);
+        if (!IsPartial(partial) || !partial.Equals(main + PartialSuffix, Comparison) || !IsMain(main))
+            throw new UnauthorizedAccessException($"Refused to replace a file that is not a main file: {main}");
+        if (FileStamp.Read(main) != stored) throw new IOException("The file changed just now, so it was not replaced.");
+        File.Move(partial, main, overwrite: stored is not null);
+    }
+
+    /// <summary>Marks a copy made for viewing as read-only.</summary>
+    public void MakeReadOnly(string path)
+    {
+        var full = Resolve(path);
+        if (!IsInside(full, paths.Opened)) throw new UnauthorizedAccessException($"Refused to change a file the app does not own: {full}");
+        File.SetAttributes(full, File.GetAttributes(full) | FileAttributes.ReadOnly);
+    }
+
     /// <summary>Moves a filed original out of Downloads or Desktop, and returns its new path.</summary>
     public string MoveToRecovery(string original)
     {
@@ -94,8 +118,12 @@ public sealed class GuardedWriter(VaultPaths paths)
         return full;
     }
 
-    private bool IsPartial(string full) =>
-        full.EndsWith(PartialSuffix, Comparison) && (IsInside(full, paths.Vault) || IsInside(full, paths.Queue));
+    private bool IsPartial(string full) => full.EndsWith(PartialSuffix, Comparison)
+        && (IsInside(full, paths.Vault) || IsInside(full, paths.Queue) || IsInside(full, paths.Opened));
+
+    /// <summary>A document in the vault that is not in one of the app's own folders, such as _History.</summary>
+    private bool IsMain(string full) => IsInside(full, paths.Vault) && VaultPaths.IsDocument(full)
+        && !Path.GetRelativePath(paths.Vault, full).Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith('_'));
 
     private static bool IsInside(string full, string folder) =>
         full.StartsWith(folder + Path.DirectorySeparatorChar, Comparison);

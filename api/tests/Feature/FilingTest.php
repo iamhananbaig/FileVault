@@ -31,7 +31,7 @@ class FilingTest extends TestCase
         $this->reserve(['request_key' => $key])->assertOk()->assertJsonPath('file.id', $first->json('file.id'))->assertJsonPath('version.id', $first->json('version.id'));
 
         $this->confirm($first->json('version.id'))->assertOk();
-        $next = fn () => $this->as()->postJson("/api/v1/files/{$first->json('file.id')}/versions", ['request_key' => '33333333-3333-4333-8333-333333333333']);
+        $next = fn () => $this->as()->postJson("/api/v1/files/{$first->json('file.id')}/versions", ['request_key' => '33333333-3333-4333-8333-333333333333', 'sha256' => hash('sha256', 'new')]);
         $this->assertSame(2, $next()->assertCreated()->json('version_no'));
         $this->assertSame(2, $next()->assertOk()->json('version_no'));
     }
@@ -49,7 +49,7 @@ class FilingTest extends TestCase
         $file = $this->reserve();
         $id = $file->json('file.id');
         $this->as()->getJson('/api/v1/files')->assertJsonCount(0, 'data');
-        $this->as()->postJson("/api/v1/files/{$id}/versions", ['request_key' => (string) Str::uuid()])->assertUnprocessable();
+        $this->as()->postJson("/api/v1/files/{$id}/versions", ['request_key' => (string) Str::uuid(), 'sha256' => hash('sha256', Str::random())])->assertUnprocessable();
 
         $this->confirm($file->json('version.id'))->assertOk()->assertJsonPath('status', 'stored');
         $this->confirm($file->json('version.id'))->assertOk();
@@ -64,7 +64,7 @@ class FilingTest extends TestCase
         $file = $this->reserve();
         $id = $file->json('file.id');
         $this->confirm($file->json('version.id'));
-        $reserve = fn () => $this->as()->postJson("/api/v1/files/{$id}/versions", ['request_key' => (string) Str::uuid()]);
+        $reserve = fn () => $this->as()->postJson("/api/v1/files/{$id}/versions", ['request_key' => (string) Str::uuid(), 'sha256' => hash('sha256', Str::random())]);
         $two = $reserve();
         $this->travel(8)->days();
         $this->token = $this->login('admin@test.local')->json('access_token');

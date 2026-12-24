@@ -15,6 +15,8 @@ class Document extends Model
 
     public const EXPIRED = 'expired';
 
+    public const MISSING = 'missing';
+
     protected $table = 'files';
 
     protected $guarded = ['id'];
@@ -34,6 +36,16 @@ class Document extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(Version::class, 'file_id');
+    }
+
+    public function openSessions(): HasMany
+    {
+        return $this->hasMany(OpenSession::class, 'file_id');
+    }
+
+    public function drafts(): HasMany
+    {
+        return $this->hasMany(Draft::class, 'file_id');
     }
 
     /** @return array<string, mixed> */

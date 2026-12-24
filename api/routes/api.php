@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DocumentTypeController;
 use App\Http\Controllers\Api\FileController;
+use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
@@ -26,7 +27,13 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/files', [FileController::class, 'store']);
         Route::get('/files/{file}/versions', [FileController::class, 'versions']);
         Route::post('/files/{file}/versions', [FileController::class, 'storeVersion']);
+        Route::post('/files/{file}/restore', [FileController::class, 'restore']);
+        Route::post('/files/{file}/drafts', [FileController::class, 'startDraft']);
+        Route::post('/files/presence', [FileController::class, 'presence']);
+        Route::patch('/drafts/{draft}', [FileController::class, 'updateDraft']);
+        Route::patch('/versions/{version}', [FileController::class, 'updateVersion']);
         Route::post('/versions/{version}/confirm', [FileController::class, 'confirm']);
+        Route::put('/sessions', [SessionController::class, 'update']);
 
         Route::middleware('admin')->group(function () {
             Route::apiResource('departments', DepartmentController::class)->only(['store', 'update']);

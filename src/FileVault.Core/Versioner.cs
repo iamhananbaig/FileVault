@@ -4,7 +4,11 @@ namespace FileVault.Core;
 
 public enum VersionOutcome { Stored, Unchanged, NotFiled }
 
-public sealed record VersionResult(VersionOutcome Outcome, int Number, FileStamp Stamp, TimeSpan CopyTime = default);
+/// <summary>VersionId is 0 unless this call stored the version.</summary>
+public sealed record VersionResult(VersionOutcome Outcome, int Number, FileStamp Stamp, TimeSpan CopyTime = default, long VersionId = 0);
+
+/// <summary>A version made from an edit on this PC, so its changelog can be asked for (V11).</summary>
+public sealed record StoredVersion(long VersionId, string Name, int Number);
 
 /// <summary>Stores a version so that a partial or mixed copy can never count as one.</summary>
 public sealed class Versioner(
@@ -29,20 +33,20 @@ public sealed class Versioner(
     {
         var stamp = FileStamp.Read(workbook) ?? throw new FileNotFoundException("The file is no longer there.", workbook);
         var latest = journal.Latest(workbook);
-        if (latest?.Stamp == stamp) return new VersionResult(VersionOutcome.Unchanged, latest.Number, stamp);
+        if (latest?.Stamp == stamp && latest.IsCertain) return new VersionResult(VersionOutcome.Unchanged, latest.Number, stamp);
 
         var hash = await FileCopier.HashAsync(workbook, cancel);
         if (FileStamp.Read(workbook) != stamp) return null;
-        if (latest?.Sha256 == hash) return Unchanged(latest.Number);
+        if (latest is not null && await IsVersionAsync(latest.Number, latest.Sha256)) return Unchanged(latest.Number);
 
         // Another PC may have stored this content already, or a later version.
         var remote = await registry.FindAsync(paths.Relative(workbook), cancel);
         if (remote is null && latest is not null) throw new IOException("Version 1 is not confirmed yet.");
         if (remote is null)
             return new VersionResult(VersionOutcome.NotFiled, 0, stamp);
-        if (remote.LatestSha256 == hash) return Unchanged(remote.LatestNumber);
+        if (await IsVersionAsync(remote.LatestNumber, remote.LatestSha256)) return Unchanged(remote.LatestNumber);
 
-        var reserved = await registry.ReserveVersionAsync(remote.Id, remote.LatestNumber, cancel);
+        var reserved = await registry.ReserveVersionAsync(remote.Id, remote.LatestNumber, hash, null, cancel);
         var final = paths.FromRelative(reserved.RelativePath);
         if (File.Exists(final))
         {
@@ -64,6 +68,9 @@ public sealed class Versioner(
         await registry.ConfirmAsync(reserved.Id, hash, stamp.Size, cancel);
         return Stored(copyTime);
 
+        Task<bool> IsVersionAsync(int number, string sha256) =>
+            SameContent.IsSameAsync(workbook, hash, paths.HistoryFile(workbook, number), sha256, cancel);
+
         VersionResult Unchanged(int number)
         {
             journal.Add(workbook, number, hash, stamp);
@@ -73,7 +80,7 @@ public sealed class Versioner(
         VersionResult Stored(TimeSpan elapsed)
         {
             journal.Add(workbook, reserved.Number, hash, stamp);
-            return new VersionResult(VersionOutcome.Stored, reserved.Number, stamp, elapsed);
+            return new VersionResult(VersionOutcome.Stored, reserved.Number, stamp, elapsed, reserved.Id);
         }
     }
 }

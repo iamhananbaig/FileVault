@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using FileVault.Core;
 
 namespace FileVault.Windows;
@@ -15,6 +17,29 @@ public sealed class ExcelWorkbookProbe : IWorkbookProbe
         Check(Path.Combine(Path.GetDirectoryName(workbook)!, "~$" + Path.GetFileName(workbook)));
 
     public LockState CheckWorkbook(string workbook) => Check(workbook);
+
+    /// <summary>Office lists every open document in Windows' running object table, including old .xls files.</summary>
+    public IReadOnlySet<string> OpenHere()
+    {
+        var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (GetRunningObjectTable(0, out var table) != 0) return open;
+        table.EnumRunning(out var running);
+        var one = new IMoniker[1];
+        while (running.Next(1, one, 0) == 0)
+        {
+            try
+            {
+                if (CreateBindCtx(0, out var context) != 0) continue;
+                one[0].GetDisplayName(context, null, out var name);
+                if (Path.IsPathFullyQualified(name)) open.Add(name);
+            }
+            catch (Exception error) when (error is COMException or UnauthorizedAccessException or NotImplementedException)
+            {
+                // Another program's entry that cannot be read.
+            }
+        }
+        return open;
+    }
 
     private static LockState Check(string path)
     {
@@ -37,4 +62,10 @@ public sealed class ExcelWorkbookProbe : IWorkbookProbe
             return LockState.Unknown;
         }
     }
+
+    [DllImport("ole32.dll")]
+    private static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable table);
+
+    [DllImport("ole32.dll")]
+    private static extern int CreateBindCtx(int reserved, out IBindCtx context);
 }

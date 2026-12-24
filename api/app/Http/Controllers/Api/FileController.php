@@ -4,27 +4,48 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Document;
+use App\Models\Draft;
 use App\Models\Version;
 use App\Services\FilingService;
+use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class FileController extends Controller
 {
+    private const SHA256 = ['required', 'string', 'regex:/^[0-9a-f]{64}$/'];
+
     public function __construct(private readonly FilingService $filing) {}
 
-    /** Newest first. `path` finds one file by its place in the vault. */
+    /** Newest first. `path` finds one file by its place in the vault. `search` also looks in changelogs (V12). */
     public function index(Request $request)
     {
-        $data = $request->validate(['path' => ['nullable', 'string', 'max:400'], 'search' => ['nullable', 'string', 'max:100']]);
+        $data = $request->validate([
+            'path' => ['nullable', 'string', 'max:400'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', Rule::in([Document::ACTIVE, Document::MISSING])],
+        ]);
 
         return Document::query()
+            ->with(['openSessions' => fn ($q) => $q->active()->with('user')])
             ->whereNotIn('status', [Document::RESERVED, Document::EXPIRED])
+            ->when($data['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($data['path'] ?? null, fn ($q, $path) => $q->whereRaw('lower(relative_path) = ?', [mb_strtolower($path)]))
-            ->when($data['search'] ?? null, fn ($q, $text) => $q->where('relative_path', 'like', '%'.addcslashes($text, '%_\\').'%'))
-            ->latest('id')->paginate(50)->through(fn (Document $f) => $f->summary());
+            ->when($data['search'] ?? null, function ($q, $text) {
+                foreach (preg_split('/\s+/', trim($text)) as $word) {
+                    // "!" as the escape character works the same in MySQL and SQLite.
+                    $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+                    $q->where(fn ($q) => $q->whereRaw("relative_path like ? escape '!'", [$like])
+                        ->orWhereRaw("subject like ? escape '!'", [$like])
+                        ->orWhereHas('versions', fn ($q) => $q->where('status', Version::STORED)->whereRaw("changelog like ? escape '!'", [$like])));
+                }
+            })
+            ->latest('id')->paginate(50)->through(fn (Document $f) => $f->summary() + [
+                'open_by' => $f->openSessions->pluck('user.name')->unique()->values(),
+            ]);
     }
 
     /** Reserves the name, the folder and version 1. */
@@ -48,25 +69,89 @@ class FileController extends Controller
 
     public function versions(Document $file): Collection
     {
-        return $file->versions()->where('status', Version::STORED)->orderByDesc('version_no')->get()->map->summary();
+        return $file->versions()->with('creator')->where('status', Version::STORED)->orderByDesc('version_no')->get()->map->summary();
     }
 
     /** Reserves the next version number. */
     public function storeVersion(Request $request, Document $file): JsonResponse
     {
-        $data = $request->validate(['request_key' => ['required', 'uuid']]);
-        $version = $this->filing->reserveVersion($file, $data['request_key'], $request->user()->id);
+        $data = $request->validate([
+            'request_key' => ['required', 'uuid'],
+            'sha256' => self::SHA256,
+            'draft_id' => ['nullable', 'integer'],
+        ]);
+        $version = $this->filing->reserveVersion($file, $data, $request->user()->id, $request->attributes->get('device'));
+
+        return response()->json($version->summary(), $version->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function restore(Request $request, Document $file): JsonResponse
+    {
+        $data = $request->validate(['request_key' => ['required', 'uuid'], 'version_no' => ['required', 'integer', 'min:1']]);
+        $version = $this->filing->reserveRestore($file, $data['request_key'], $data['version_no'], $request->user()->id, $request->attributes->get('device'));
 
         return response()->json($version->summary(), $version->wasRecentlyCreated ? 201 : 200);
     }
 
     public function confirm(Request $request, Version $version): array
     {
-        $data = $request->validate([
-            'sha256' => ['required', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
-            'size' => ['required', 'integer', 'min:0'],
-        ]);
+        $data = $request->validate(['sha256' => self::SHA256, 'size' => ['required', 'integer', 'min:0']]);
 
-        return $this->filing->confirm($version, strtolower($data['sha256']), (int) $data['size'])->summary();
+        return $this->filing->confirm($version, $data['sha256'], (int) $data['size'])->summary();
+    }
+
+    /** Adds or corrects a changelog (V12). The earlier text stays in the audit log. */
+    public function updateVersion(Request $request, Version $version): array
+    {
+        $data = $request->validate(['changelog' => ['required', 'string', 'max:1000']]);
+        DB::transaction(function () use ($request, $version, $data) {
+            $before = $version->changelog;
+            if ($before === $data['changelog']) {
+                return;
+            }
+            $version->update(['changelog' => $data['changelog'], 'changelog_by' => $request->user()->id, 'changelog_at' => now()]);
+            Audit::log('version.changelog', ($before === null ? 'Added' : 'Changed')." the changelog of version {$version->version_no}",
+                $version, ['from' => $before, 'to' => $data['changelog']]);
+        });
+
+        return $version->summary();
+    }
+
+    public function startDraft(Request $request, Document $file): JsonResponse
+    {
+        $data = $request->validate(['request_key' => ['required', 'uuid'], 'based_on' => ['required', 'integer', 'min:1']]);
+        $draft = $this->filing->startDraft($file, $data['request_key'], $data['based_on'], $request->user()->id, $request->attributes->get('device'));
+
+        return response()->json($draft->summary(), $draft->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /** Only discarding is done here. A draft is finished when its version is confirmed. */
+    public function updateDraft(Request $request, Draft $draft): array
+    {
+        $request->validate(['status' => ['required', Rule::in([Draft::DISCARDED])]]);
+        abort_unless($draft->user_id === $request->user()->id || $request->user()->isAdmin(), 403, 'This is not your draft.');
+        DB::transaction(function () use ($draft) {
+            $draft = Draft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
+            if ($draft->status === Draft::OPEN) {
+                Audit::update($draft, ['status' => Draft::DISCARDED], 'draft.discarded', "Discarded a draft from version {$draft->based_on}");
+            }
+        });
+
+        return $draft->refresh()->summary();
+    }
+
+    /** A PC noticed that a main file is gone, or back. */
+    public function presence(Request $request): JsonResponse
+    {
+        $data = $request->validate(['path' => ['required', 'string', 'max:400'], 'missing' => ['required', 'boolean']]);
+        [$from, $to] = $data['missing'] ? [Document::ACTIVE, Document::MISSING] : [Document::MISSING, Document::ACTIVE];
+        DB::transaction(function () use ($data, $from, $to) {
+            $file = Document::whereRaw('lower(relative_path) = ?', [mb_strtolower($data['path'])])->lockForUpdate()->first();
+            if ($file?->status === $from) {
+                Audit::update($file, ['status' => $to], "file.{$to}", ($data['missing'] ? 'Missing: ' : 'Found again: ').$file->relative_path);
+            }
+        });
+
+        return response()->json(null, 204);
     }
 }

@@ -20,7 +20,7 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly VaultEngine? _engine;
     private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
-    private readonly Queue<string> _toAsk = [];
+    private readonly Queue<object> _toAsk = [];
     private int _refreshWaiting;
     private bool _asking;
     private long? _signedInAs;
@@ -33,6 +33,7 @@ public partial class MainViewModel : ViewModelBase
         _engine = engine;
         SignIn = new SignInViewModel(engine);
         Departments = new DepartmentsViewModel(engine.Api);
+        Files = new FilesViewModel(engine);
         Settings = new SettingsViewModel(engine);
         engine.Queue.Changed += RequestRefresh;
         engine.Downloads.Changed += RequestRefresh;
@@ -40,6 +41,9 @@ public partial class MainViewModel : ViewModelBase
         engine.Logs.Activity.Changed += RequestRefresh;
         engine.Logs.Speeds.Changed += RequestRefresh;
         engine.Backup.Changed += RequestRefresh;
+        engine.History.Changed += () => OnScreen(Files.RefreshDrafts);
+        engine.Versions.Stored += version => OnScreen(() => AskChangelog(version));
+        engine.History.Stored += version => OnScreen(() => AskChangelog(version));
         engine.Faulted += RequestRefresh;
         engine.Api.Changed += () => OnScreen(() => _ = SessionChangedAsync());
         engine.Downloads.Found += path => OnScreen(() =>
@@ -53,10 +57,13 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>The view shows this popup and disposes of it when Closed is raised.</summary>
     public event Action<FilingViewModel>? AskRequested;
 
+    public event Action<ChangelogViewModel>? ChangelogRequested;
+
     /// <summary>Raised when the user chose to close although files are waiting.</summary>
     public event Action? CloseConfirmed;
 
     public SignInViewModel? SignIn { get; }
+    public FilesViewModel? Files { get; }
     public DepartmentsViewModel? Departments { get; }
     public SettingsViewModel? Settings { get; }
 
@@ -93,7 +100,7 @@ public partial class MainViewModel : ViewModelBase
     public partial IReadOnlyList<UnfiledRow> Unfiled { get; set; } = [];
 
     [ObservableProperty]
-    public partial IReadOnlyList<FileRow> Files { get; set; } = [];
+    public partial IReadOnlyList<FileRow> Watched { get; set; } = [];
 
     [ObservableProperty]
     public partial IReadOnlyList<string> Activity { get; set; } = [];
@@ -173,28 +180,57 @@ public partial class MainViewModel : ViewModelBase
         Error = null;
         await Departments!.LoadAsync();
         if (IsAdmin) await Settings!.LoadAsync();
+        Files!.RefreshDrafts();
+        _ = KeepFilesFreshAsync(User.Id);
+        AskNext();
+    }
+
+    /// <summary>Picks up what happened on the other PC, such as a file going missing.</summary>
+    private async Task KeepFilesFreshAsync(long user)
+    {
+        while (_signedInAs == user)
+        {
+            await Files!.LoadAsync();
+            await Task.Delay(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    private void AskChangelog(StoredVersion version)
+    {
+        _ = Files!.LoadAsync();
+        _toAsk.Enqueue(version);
         AskNext();
     }
 
     /// <summary>One popup at a time. They wait until someone has signed in.</summary>
     private async void AskNext()
     {
-        if (_asking || !IsReady || _toAsk.Count == 0) return;
+        if (_asking || !IsReady || !_toAsk.TryDequeue(out var next)) return;
         _asking = true;
-        await Departments!.LoadAsync(); // Picks up changes made on the other PC. If it fails, the last list is used.
-        if (!_toAsk.TryDequeue(out var path) || !File.Exists(path))
+        if (next is StoredVersion version)
         {
-            _asking = false;
-            AskNext();
-            return;
+            var changelog = new ChangelogViewModel(_engine!.Api, version);
+            changelog.Closed += () => _ = Files!.LoadAsync();
+            changelog.Closed += Answered;
+            ChangelogRequested?.Invoke(changelog);
         }
-        var popup = new FilingViewModel(_engine!, path, Departments.All);
-        popup.Closed += () =>
+        else if (next is string path && File.Exists(path))
+        {
+            await Departments!.LoadAsync(); // Picks up changes made on the other PC. If it fails, the last list is used.
+            var popup = new FilingViewModel(_engine!, path, Departments.All);
+            popup.Closed += Answered;
+            AskRequested?.Invoke(popup);
+        }
+        else
+        {
+            Answered();
+        }
+
+        void Answered()
         {
             _asking = false;
             AskNext();
-        };
-        AskRequested?.Invoke(popup);
+        }
     }
 
     private void OnScreen(Action action)
@@ -220,14 +256,15 @@ public partial class MainViewModel : ViewModelBase
         Queue = engine.Queue.Items.Take(100).Select(i => new QueueRow(i.Id, Path.GetFileName(i.Original), i.State.ToString(),
             i.Message ?? i.Reserved?.RelativePath, i.State == FilingState.Failed)).ToList();
         Unfiled = engine.Downloads.Unfiled.Select(p => new UnfiledRow(p, Path.GetFileName(p), Path.GetFileName(Path.GetDirectoryName(p)!))).ToList();
-        Files = engine.Versions.Files.Select(f => new FileRow(f.Name, Describe(f.State), f.Version == 0 ? "" : $"Version {f.Version}")).ToList();
+        Watched = engine.Versions.Files.Select(f => new FileRow(f.Name, Describe(f.State), f.Version == 0 ? "" : $"Version {f.Version}")).ToList();
         Activity = engine.Logs.Activity.Recent;
         Speeds = engine.Logs.Speeds.Recent;
     }
 
     private static string Describe(WatchState state) => state switch
     {
-        WatchState.Open => "Open in Excel",
+        WatchState.Open => "Open here",
+        WatchState.OpenElsewhere => "Open on another PC",
         WatchState.Storing => "Storing version",
         WatchState.Retrying => "Waiting to retry",
         WatchState.Missing => "Not found",
