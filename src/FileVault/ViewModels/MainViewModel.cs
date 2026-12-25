@@ -52,7 +52,7 @@ public partial class MainViewModel : ViewModelBase
         Departments.Loaded += Files.RefreshChoices;
         Settings = new SettingsViewModel(engine, startup);
         Settings.Folders.RestartRequested += () => RestartRequested?.Invoke();
-        Cases = new CasesViewModel(engine);
+        Cases = new CasesViewModel(engine, Departments);
         People = new PeopleViewModel(engine.Api);
         ThemeIndex = Math.Max(0, Array.IndexOf(Themes, engine.Settings.Theme));
         engine.Queue.Changed += RequestRefresh;
@@ -254,7 +254,17 @@ public partial class MainViewModel : ViewModelBase
     private void Retry(Guid id) => _engine!.Queue.TryAgain(id);
 
     /// <summary>Takes files dropped on the window. Saving them happens off the screen's thread.</summary>
-    public async Task AcceptDropAsync(IReadOnlyList<DroppedFile> files) => Error = await Task.Run(() => _engine!.Downloads.Accept(files));
+    public async Task AcceptDropAsync(IReadOnlyList<DroppedFile> files) 
+    {
+        if (Page != Page.Cases || !Cases!.IsAddingAnnexes)
+        {
+            Error = await Task.Run(() => _engine!.Downloads.Accept(files));
+            return;
+        }
+        var saved = new List<string>();
+        Error = await Task.Run(() => _engine!.Downloads.Accept(files, saved.Add));
+        Cases.AddNewAnnexes(saved);
+    }
 
     /// <summary>Leaves the file where it is, but takes it off the list (F5).</summary>
     [RelayCommand]
@@ -380,6 +390,7 @@ public partial class MainViewModel : ViewModelBase
         IsBackupLate = engine.Backup.IsLate && BackupStatus is not null;
         Queue = engine.Queue.Items.Take(100).Select(i => new QueueRow(i.Id, Path.GetFileName(i.Original), i.State.ToString(),
             i.Message ?? i.Reserved?.RelativePath, i.State == FilingState.Failed)).ToList();
+        Cases!.ShowQueue(engine.Queue.Items);
         Unfiled = engine.Downloads.Unfiled.Select(p => new UnfiledRow(p, Path.GetFileName(p), Path.GetFileName(Path.GetDirectoryName(p)!))).ToList();
         UnfiledBadge = Unfiled.Count == 0 ? null : Unfiled.Count.ToString();
         Watched = engine.Versions.Files.Select(f => new FileRow(f.Name, Describe(f.State), f.Version == 0 ? "" : $"Version {f.Version}")).ToList();

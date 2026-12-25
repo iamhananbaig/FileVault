@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
         x:Class="FileVault.Views.NoticesWindow" x:DataType="vm:NoticesViewModel"
-        Icon="/Assets/avalonia-logo.ico" Width="480" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File Vault reminder">
+        Icon="/Assets/filevault.ico" Width="480" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File Vault reminder">
     <StackPanel Margin="20" Spacing="12">
         <TextBlock Classes="heading" Text="For your attention" />
         <ScrollViewer MaxHeight="360">

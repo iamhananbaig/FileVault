@@ -3,7 +3,7 @@
         xmlns:vm="using:FileVault.ViewModels"
         x:Class="FileVault.Views.ChangelogWindow"
         x:DataType="vm:ChangelogViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/filevault.ico"
         Width="440" SizeToContent="Height" CanResize="False" Topmost="True"
         WindowStartupLocation="CenterScreen"
         Title="New version stored">

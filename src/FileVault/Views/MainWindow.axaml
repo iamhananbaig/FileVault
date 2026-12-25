@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core" xmlns:v="using:FileVault.Views"
         x:Class="FileVault.Views.MainWindow" x:DataType="vm:MainViewModel" x:Name="Root"
-        Icon="/Assets/avalonia-logo.ico" Width="1240" Height="780" MinWidth="1000" MinHeight="600" Title="File Vault">
+        Icon="/Assets/filevault.ico" Width="1240" Height="780" MinWidth="1000" MinHeight="600" Title="File Vault">
     <Design.DataContext><vm:MainViewModel /></Design.DataContext>
     <Window.Styles>
         <Style Selector="StackPanel.form"><Setter Property="Width" Value="340" /><Setter Property="Spacing" Value="14" /></Style>

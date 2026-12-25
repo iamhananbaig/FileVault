@@ -3,7 +3,7 @@
         xmlns:vm="using:FileVault.ViewModels"
         x:Class="FileVault.Views.ReminderWindow"
         x:DataType="vm:ReminderViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/filevault.ico"
         Width="400" SizeToContent="Height" CanResize="False" Topmost="True"
         WindowStartupLocation="CenterScreen"
         Title="File Vault reminder">

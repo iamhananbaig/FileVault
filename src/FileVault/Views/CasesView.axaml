@@ -33,8 +33,14 @@
         <DockPanel Grid.Column="2">
             <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
                 <Border Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+                <Border Classes="notice warn" IsVisible="{Binding AnnexStatus, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding AnnexStatus}" /></Border>
                 <Border Classes="notice good" IsVisible="{Binding Done, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Done}" /></Border>
 
+            </StackPanel>
+
+            <Panel>
+                <TextBlock Classes="empty" Text="Choose a case to see its rounds, files and due dates." IsVisible="{Binding IsEmpty}" />
+                <ScrollViewer x:Name="Scroller"><StackPanel Spacing="16" Margin="0,0,12,0">
                 <Border Classes="card" IsVisible="{Binding HasForm}">
                     <StackPanel Spacing="12" IsEnabled="{Binding !IsBusy}">
                         <TextBlock Classes="heading wrap" Text="{Binding FormTitle}" />
@@ -58,13 +64,37 @@
                             <StackPanel IsVisible="{Binding !PicksAreAnnexes}"><TextBlock Classes="label" Text="What are they?" />
                                 <ComboBox MinWidth="220" ItemsSource="{Binding Labels}" SelectedItem="{Binding Label}" AutomationProperties.Name="Label"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LabelChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
                             </StackPanel>
+                            <StackPanel Spacing="8" IsVisible="{Binding PicksAreAnnexes}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel><TextBlock Classes="strong" Text="New files" /><TextBlock Classes="quiet wrap" Text="Choose as many as you like, or drop them on this window, also from Outlook. They get their letters in this order." /></StackPanel>
+                                    <Button Grid.Column="1" Margin="8,0,0,0" Content="Choose files…" Click="ChooseAnnexes" />
+                                </Grid>
+                                <ScrollViewer MaxHeight="220" IsVisible="{Binding !!NewAnnexes.Count}">
+                                    <ItemsControl ItemsSource="{Binding NewAnnexes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:NewAnnexRow">
+                                                <Grid ColumnDefinitions="*,12,*,Auto" Margin="0,3,12,3">
+                                                    <TextBox Text="{Binding Title}" MaxLength="80" PlaceholderText="Title" AutomationProperties.Name="{Binding FileName, StringFormat='Title of {0}'}" />
+                                                    <TextBlock Grid.Column="2" Classes="quiet cut" VerticalAlignment="Center" Text="{Binding FileName}" ToolTip.Tip="{Binding Path}" />
+                                                    <Button Grid.Column="3" Margin="8,0,0,0" Content="Remove" Command="{Binding Owner.RemoveNewAnnexCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding FileName, StringFormat='Remove {0}'}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <Grid ColumnDefinitions="*,12,180" IsVisible="{Binding !!NewAnnexes.Count}">
+                                    <StackPanel><TextBlock Classes="label" Text="Type, for all of them" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding AnnexTypes}" SelectedItem="{Binding AnnexType}" PlaceholderText="Choose a type" AutomationProperties.Name="Type of the new annexes"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:TypeChoice"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Document date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Date of the new annexes" /></StackPanel>
+                                </Grid>
+                                <TextBlock Classes="strong" Margin="0,8,0,0" Text="Files already in the vault" />
+                            </StackPanel>
                             <TextBox Text="{Binding PickSearch}" PlaceholderText="Search files already in the vault" AutomationProperties.Name="Search the vault" />
-                            <ScrollViewer MaxHeight="200">
+                            <ScrollViewer MaxHeight="150">
                                 <ItemsControl ItemsSource="{Binding Picks}">
                                     <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PickRow"><CheckBox IsChecked="{Binding IsPicked}"><StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Classes="quiet" Text="{Binding Folder}" /></StackPanel></CheckBox></DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <Button Classes="accent" Content="Add ticked files" Command="{Binding SaveFilesCommand}" />
+                            <Button Classes="accent" Content="Add" Command="{Binding SaveFilesCommand}" />
                         </StackPanel>
 
                         <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.Move}}">
@@ -114,12 +144,8 @@
                         <Button Content="Cancel" Command="{Binding CancelCommand}" />
                     </StackPanel>
                 </Border>
-            </StackPanel>
 
-            <Panel>
-                <TextBlock Classes="empty" Text="Choose a case to see its rounds, files and due dates." IsVisible="{Binding !HasDetails}" />
-                <ScrollViewer IsVisible="{Binding HasDetails}">
-                    <StackPanel Spacing="16" Margin="0,0,12,0">
+                    <StackPanel Spacing="16" IsVisible="{Binding HasDetails}">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Spacing="4">
                                 <TextBlock FontSize="20" Classes="strong wrap" Text="{Binding Details.Info.Title, FallbackValue=''}" />
@@ -197,7 +223,7 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                </ScrollViewer>
+                </StackPanel></ScrollViewer>
             </Panel>
         </DockPanel>
     </Grid>

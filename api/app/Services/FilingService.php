@@ -66,7 +66,9 @@ class FilingService
                 'created_by' => $userId,
             ]);
             $this->addVersion($file, 1, $data['request_key'], $userId, ['changelog' => 'First version']);
-            if ($case) {
+            if ($round && isset($data['case']['annex_of'])) {
+                $this->cases->addAnnexes($round, $data['case']['annex_of'], collect([$file]));
+            } elseif ($case) {
                 $this->cases->attach($case, $round, $file, $data['case']['label']);
             }
             Audit::log('file.reserved', "Reserved {$path}", $file);

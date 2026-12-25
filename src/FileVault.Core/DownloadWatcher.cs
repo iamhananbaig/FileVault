@@ -31,8 +31,8 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
         Changed?.Invoke();
     }
 
-    /// <summary>Asks about files dropped on the app. Returns a problem to show, or null.</summary>
-    public string? Accept(IEnumerable<DroppedFile> files)
+    /// <summary>Asks about files dropped on the app, or gives them to <paramref name="take"/> instead. Returns a problem to show, or null.</summary>
+    public string? Accept(IEnumerable<DroppedFile> files, Action<string>? take = null)
     {
         var problems = new List<string>();
         foreach (var file in files)
@@ -42,7 +42,7 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
                 var path = file.ExistingPath is { } existing && IsWatched(existing) && VaultPaths.IsDocument(existing)
                     ? existing : writer.SaveDropped(file.Name, file.WriteTo);
                 Mark(path, SeenState.Asked);
-                Found?.Invoke(path);
+                (take ?? Found)?.Invoke(path);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {

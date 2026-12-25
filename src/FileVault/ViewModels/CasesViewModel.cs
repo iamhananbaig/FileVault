@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -14,10 +15,11 @@ namespace FileVault.ViewModels;
 public enum CaseForm { None, NewCase, AddFiles, Move, Submit, Extend, DueDate }
 
 /// <summary>Cases, their rounds and due dates (C3 to C5, T1 to T13). The user enters every date.</summary>
-public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
+public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel departments) : ViewModelBase
 {
     private int _searchNumber;
     private int _pickNumber;
+    private int _annexesWaiting;
     private bool _reloading;
     private RoundRow? _round;
     private CaseFileRow? _file;
@@ -36,7 +38,7 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     public partial CaseRow? Selected { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDetails), nameof(IsClosed), nameof(CloseText))]
+    [NotifyPropertyChangedFor(nameof(HasDetails), nameof(IsEmpty), nameof(IsClosed), nameof(CloseText))]
     public partial CaseRow? Details { get; set; }
 
     [ObservableProperty]
@@ -54,7 +56,7 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     public partial IReadOnlyList<DueRow> DueDates { get; set; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasForm))]
+    [NotifyPropertyChangedFor(nameof(HasForm), nameof(IsEmpty))]
     public partial CaseForm Form { get; set; }
 
     [ObservableProperty]
@@ -75,6 +77,14 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     [ObservableProperty] public partial string PickSearch { get; set; } = "";
     [ObservableProperty] public partial IReadOnlyList<PickRow> Picks { get; set; } = [];
     [ObservableProperty] public partial bool PicksAreAnnexes { get; set; }
+
+    // New files added as annexes, all with the same type and date
+    public ObservableCollection<NewAnnexRow> NewAnnexes { get; } = [];
+    [ObservableProperty] public partial IReadOnlyList<TypeChoice> AnnexTypes { get; set; } = [];
+    [ObservableProperty] public partial TypeChoice? AnnexType { get; set; }
+
+    /// <summary>Annexes on their way to the vault, or that could not be filed.</summary>
+    [ObservableProperty] public partial string? AnnexStatus { get; set; }
     [ObservableProperty] public partial LabelChoice? Label { get; set; }
     [ObservableProperty] public partial IReadOnlyList<RoundChoice> RoundChoices { get; set; } = [];
     [ObservableProperty] public partial RoundChoice? TargetRound { get; set; }
@@ -91,7 +101,12 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     [ObservableProperty] public partial IReadOnlyList<PersonInfo> People { get; set; } = [];
     [ObservableProperty] public partial PersonInfo? Person { get; set; }
 
+    public event Action? FormOpened;
+
+    public bool IsEmpty => !HasDetails && !HasForm;
     public IReadOnlyList<LabelChoice> Labels => LabelChoice.All;
+    /// <summary>Files dropped on the window go into the form then, instead of each opening a popup.</summary>
+    public bool IsAddingAnnexes => Form == CaseForm.AddFiles && PicksAreAnnexes;
     public bool HasForm => Form != CaseForm.None;
     public bool HasDetails => Details is not null;
     public bool IsClosed => Details?.Info.Status == "Closed";
@@ -177,6 +192,7 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     {
         (Error, Done) = (null, null);
         (Form, FormTitle) = (form, title);
+        FormOpened?.Invoke();
     }
 
     [RelayCommand]
@@ -217,6 +233,12 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
     {
         _file = file;
         PicksAreAnnexes = true;
+        NewAnnexes.Clear();
+        Date = DateTime.Today;
+        AnnexTypes = departments.All.Where(d => d.IsActive).SelectMany(d => d.Types.Where(t => t.IsActive).Select(t => new TypeChoice(t.Id, d.Code, t.Name))).ToList();
+        // The same department as the reply, with a type meant for annexes if there is one.
+        var own = AnnexTypes.Where(t => file.Info.File.RelativePath.StartsWith(t.Department + "/", StringComparison.OrdinalIgnoreCase)).ToList();
+        AnnexType = own.FirstOrDefault(t => t.Name.StartsWith("Annex", StringComparison.OrdinalIgnoreCase)) ?? own.FirstOrDefault(t => t.Name == "Working");
         Open(CaseForm.AddFiles, $"Add annexes to {file.Name}");
         PickSearch = "";
         _ = FindPicksAsync();
@@ -240,15 +262,67 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
         }
     }
 
+    /// <summary>Adds chosen or dropped files to the form, in that order.</summary>
+    public void AddNewAnnexes(IEnumerable<string> paths)
+    {
+        var refused = new List<string>();
+        foreach (var path in paths)
+        {
+            if (!VaultPaths.IsDocument(path)) refused.Add(Path.GetFileName(path));
+            else if (NewAnnexes.All(a => !a.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) NewAnnexes.Add(new NewAnnexRow(path, this));
+        }
+        Error = refused.Count == 0 ? null : $"Only Excel, Word and PDF files can be added. Left out: {string.Join(", ", refused)}.";
+    }
+
     [RelayCommand]
-    private Task SaveFilesAsync() => SaveAsync("Files added.", () =>
+    private void RemoveNewAnnex(NewAnnexRow row) => NewAnnexes.Remove(row);
+
+    [RelayCommand]
+    private Task SaveFilesAsync() => SaveAsync(NewAnnexes.Count > 0 && PicksAreAnnexes ? null : "Files added.", async () =>
     {
         var ids = Picks.Where(p => p.IsPicked).Select(p => p.File.Id).ToList();
-        if (ids.Count == 0) throw new InvalidDataException("Tick at least one file.");
-        return PicksAreAnnexes
-            ? engine.Api.AddAnnexesAsync(_file!.Round!.Id, _file.Info.File.Id, ids, CancellationToken.None)
-            : engine.Api.AddCaseFilesAsync(Details!.Info.Id, _round?.Info.Id, Label!.Key, ids, CancellationToken.None);
+        if (!PicksAreAnnexes)
+        {
+            if (ids.Count == 0) throw new InvalidDataException("Tick at least one file.");
+            await engine.Api.AddCaseFilesAsync(Details!.Info.Id, _round?.Info.Id, Label!.Key, ids, CancellationToken.None);
+            return;
+        }
+
+        if (ids.Count + NewAnnexes.Count == 0) throw new InvalidDataException("Choose new files, or tick files in the vault.");
+        if (NewAnnexes.Count > 0 && AnnexType is null) throw new InvalidDataException("Choose a type for the new files.");
+        var date = NewAnnexes.Count > 0 ? Day() : default;
+        if (NewAnnexes.FirstOrDefault(a => !a.Title.Any(char.IsLetterOrDigit)) is { } untitled) throw new InvalidDataException($"Enter a title for {untitled.FileName}.");
+        if (NewAnnexes.FirstOrDefault(a => !File.Exists(a.Path)) is { } gone) throw new InvalidDataException($"{gone.FileName} is no longer there.");
+        var link = new CaseLink("other") { CaseId = Details!.Info.Id, RoundId = _file!.Round!.Id, AnnexOf = _file.Info.File.Id };
+        if (ids.Count > 0)
+        {
+            await engine.Api.AddAnnexesAsync(link.RoundId.Value, link.AnnexOf.Value, ids, CancellationToken.None);
+            foreach (var pick in Picks) pick.IsPicked = false; // So pressing Add again after a problem does not add them twice.
+        }
+        // The queue files them one by one in this order, so the letters follow it.
+        foreach (var annex in NewAnnexes.ToList())
+        {
+            engine.File(annex.Path, AnnexType!.Id, date, annex.Title.Trim(), link);
+            NewAnnexes.Remove(annex);
+        }
     });
+
+    /// <summary>Called on the screen's thread when the queue changed. New annexes show as soon as they are filed.</summary>
+    public void ShowQueue(IReadOnlyList<FilingItem> items)
+    {
+        var annexes = items.Where(i => i.Case?.AnnexOf is not null).ToList();
+        var waiting = annexes.Count(IsUnfinished);
+        var failed = annexes.Count(i => i.State == FilingState.Failed);
+        AnnexStatus = waiting + failed == 0 ? null : string.Join(" ", new[]
+        {
+            waiting == 0 ? null : $"{waiting} annex{(waiting == 1 ? " is" : "es are")} still being filed.",
+            failed == 0 ? null : $"{failed} annex{(failed == 1 ? "" : "es")} could not be filed. See To file.",
+        }.Where(t => t is not null));
+        if (waiting < _annexesWaiting && !HasForm) _ = LoadAsync();
+        _annexesWaiting = waiting;
+    }
+
+    private static bool IsUnfinished(FilingItem item) => item.State is FilingState.Waiting or FilingState.Copying;
 
     [RelayCommand]
     private void Move(CaseFileRow file)
@@ -300,7 +374,9 @@ public partial class CasesViewModel(VaultEngine engine) : ViewModelBase
 
     [RelayCommand]
     private Task SaveSubmitAsync() => SaveAsync("Round submitted. It is now locked, and the reply is marked Final.", () =>
-        engine.Api.SubmitRoundAsync(_round!.Info.Id, Day(), Reply!.Info.File.Id, SubmitWithoutProof, CancellationToken.None));
+        engine.Queue.Items.Any(i => IsUnfinished(i) && i.Case?.CaseId == Details!.Info.Id)
+        ? throw new InvalidDataException("Files for this case are still being filed. Submit once they are done, or they would be left out.")
+        : engine.Api.SubmitRoundAsync(_round!.Info.Id, Day(), Reply!.Info.File.Id, SubmitWithoutProof, CancellationToken.None));
 
     [RelayCommand]
     private Task MakeFolderAsync(RoundRow round) => TryDoneAsync(async () =>

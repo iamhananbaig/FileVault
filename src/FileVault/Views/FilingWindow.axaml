@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
         x:Class="FileVault.Views.FilingWindow" x:DataType="vm:FilingViewModel"
-        Icon="/Assets/avalonia-logo.ico" Width="520" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File this document">
+        Icon="/Assets/filevault.ico" Width="520" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File this document">
     <StackPanel Margin="20" Spacing="12">
         <TextBlock Classes="heading wrap" Text="{Binding FileName}" />
         <Grid ColumnDefinitions="*,12,*">

@@ -158,7 +158,8 @@ public sealed class FilingQueue(
         {
             try
             {
-                if (!File.Exists(item.Original)) return null;
+                // A file chosen from any other folder stays where it is.
+                if (!File.Exists(item.Original) || !paths.WatchFolders.Any(folder => VaultPaths.IsInside(item.Original, folder))) return null;
                 if (!await SameContent.IsSameAsync(item.Original, await FileCopier.HashAsync(item.Original, cancel), queued, item.Sha256!, cancel))
                     return "The original changed after it was filed, so it was left where it is.";
                 writer.MoveToRecovery(item.Original);

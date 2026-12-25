@@ -5,6 +5,9 @@ public sealed record CaseLink(string Label)
 {
     public long? CaseId { get; init; }
     public long? RoundId { get; init; }
+
+    /// <summary>The reply or notice this file is an annex to.</summary>
+    public long? AnnexOf { get; init; }
     public NewCase? NewCase { get; init; }
     public NewRound? NewRound { get; init; }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Annex;
 use App\Models\AuditLog;
+use App\Models\Document;
 use App\Models\DocumentType;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -151,6 +152,33 @@ class CaseTest extends TestCase
         $this->as()->postJson("/api/v1/rounds/{$two}/annexes", ['parent_file_id' => $next, 'file_ids' => [$c]])->assertNoContent();
         $this->assertSame('A', $list(0)->firstWhere('file.id', $c)['letter']);
         $this->assertSame('B', $list(1)->firstWhere('file.id', $c)['letter']);
+    }
+
+    public function test_new_files_can_be_filed_straight_in_as_annexes(): void
+    {
+        $case = $this->newCase();
+        $round = $case['rounds'][0]['id'];
+        $reply = $this->filed('Reply', ['label' => 'reply', 'case_id' => $case['id'], 'round_id' => $round]);
+        $annex = fn (string $title, array $extra = []) => ['document_type_id' => $this->types['Bill'], 'subject' => $title, 'case' => $extra + ['label' => 'other', 'case_id' => $case['id'], 'round_id' => $round, 'annex_of' => $reply]];
+        $key = (string) Str::uuid();
+        foreach (['Sales ledger', 'Bank'] as $title) {
+            $this->reserve($annex($title) + ['request_key' => $title === 'Bank' ? $key : (string) Str::uuid()])->assertCreated();
+        }
+        $this->reserve($annex('Bank') + ['request_key' => $key])->assertOk(); // A retry adds nothing.
+        $shown = $this->show($case['id'])['round_details'][0];
+        $this->assertSame(['A' => 'Sales ledger', 'B' => 'Bank'], array_column($shown['annexes'], 'title', 'letter'));
+        $this->assertStringContainsString('PRA-Nov26-R1-Sales-ledger', $shown['annexes'][0]['file']['relative_path']);
+        $this->assertCount(2, $shown['files']); // The notice and reply. Annexes show only under their reply.
+
+        $files = Document::count();
+        $this->reserve($annex('X', ['annex_of' => 9999]))->assertUnprocessable();
+        $this->reserve($annex('X', ['round_id' => null]))->assertUnprocessable();
+        foreach (Document::all() as $file) {
+            $file->current_version || $this->confirm($file->versions()->first()->id);
+        }
+        $this->submit($round, $reply, ['without_proof' => true])->assertNoContent();
+        $this->reserve($annex('Too late'))->assertUnprocessable();
+        $this->assertSame($files, Document::count());
     }
 
     public function test_letters_go_past_z(): void

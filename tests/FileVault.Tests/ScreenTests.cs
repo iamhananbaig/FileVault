@@ -117,8 +117,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await TestVault.Until(() => files.Drafts.Count == 1, "the draft");
             Save(window, "3c-draft");
             await files.ToggleFavouriteCommand.ExecuteAsync(files.Files[0]);
-            Assert.Single(files.Favourites);
-            Assert.Single(files.Recent);
+            await TestVault.Until(() => files.Favourites.Count == 1 && files.Recent.Count == 1, "the favourite");
             files.DepartmentFilter = files.DepartmentChoices.Single(d => d.Name == "Tax");
             Assert.Contains(files.TypeChoices, t => t.Name == "Reply");
             files.FromDate = DateTime.Today.AddDays(1);
@@ -244,6 +243,35 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
                 Assert.Equal(["A", "B"], annexes.Select(a => a.Info.Letter));
                 await cases.AnnexDownCommand.ExecuteAsync(annexes[0]);
                 Assert.Equal(annexes[0].Info.Id, cases.Rounds[0].Files[1].Annexes[1].Info.Id);
+
+                // A batch of new files: one from Downloads, one from any other folder, and one dropped from Outlook.
+                var elsewhere = Path.Combine(_vault.Paths.Root, "Bank statement.pdf");
+                File.WriteAllText(elsewhere, "bank");
+                cases.AddAnnexesCommand.Execute(cases.Rounds[0].Files[1]);
+                cases.AddNewAnnexes([elsewhere, elsewhere, "notes.txt"]);
+                Assert.Contains("notes.txt", cases.Error);
+                var popups = popup;
+                await main.AcceptDropAsync([new DroppedFile("Sales_ledger.xlsx", null, s => s.WriteByte(1)), new DroppedFile("Purchases.xlsx", null, s => s.WriteByte(2))]);
+                Assert.Equal(["Bank statement", "Sales ledger", "Purchases"], cases.NewAnnexes.Select(a => a.Title));
+                Assert.Equal("TAX: Working", cases.AnnexType!.Text);
+                cases.NewAnnexes[2].Title = " ";
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Contains("Enter a title for Purchases", cases.Error);
+                cases.NewAnnexes[2].Title = "Purchase register";
+                await Task.Delay(300);
+                Save(window, "7e-annex-batch");
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                cases.StartSubmitCommand.Execute(cases.Rounds[0]);
+                await cases.SaveSubmitCommand.ExecuteAsync(null);
+                Assert.NotNull(cases.Error); // Still being filed, or no proof: never submitted without them.
+                cases.CancelCommand.Execute(null);
+                await TestVault.Until(() => cases.AnnexStatus is null && cases.Rounds[0].Files[1].Annexes.Count == 5, "the batch to be filed");
+                Assert.Equal(["Bank statement", "Sales ledger", "Purchase register"], cases.Rounds[0].Files[1].Annexes.Skip(2).Select(a => a.Info.Title));
+                Assert.Same(popups, popup); // No popup for any of them.
+                Assert.True(File.Exists(elsewhere));
+                Assert.False(File.Exists(Path.Combine(_vault.Paths.Downloads, "Sales_ledger.xlsx")));
+                foreach (var extra in cases.Rounds[0].Files[1].Annexes.Skip(2).ToList()) await cases.RemoveAnnexCommand.ExecuteAsync(extra);
 
                 await TestVault.Until(() => cases.DueDates.Count == 1, "the due date");
                 await TestVault.Until(() => notices is not null, "the reminder 7 days before", 70);

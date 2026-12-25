@@ -107,7 +107,8 @@ class FileController extends Controller
             'case' => ['nullable', 'array'],
             'case.label' => ['required_with:case', Rule::in(CaseFile::LABELS)],
             'case.case_id' => ['nullable', 'integer', 'exists:cases,id'],
-            'case.round_id' => ['nullable', 'integer'],
+            'case.round_id' => ['nullable', 'required_with:case.annex_of', 'integer'],
+            'case.annex_of' => ['nullable', 'integer'], // the reply or notice this file is an annex to
             'case.new_case' => ['nullable', 'array'],
             'case.new_round' => ['nullable', 'array'],
             ...($request->input('case.new_case') ? $this->nested('case.new_case', CaseController::DETAILS) : ['case.case_id' => ['required_with:case', 'integer', 'exists:cases,id']]),

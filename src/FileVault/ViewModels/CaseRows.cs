@@ -98,3 +98,19 @@ public partial class PickRow(FileInfoRow file) : ObservableObject
     [ObservableProperty]
     public partial bool IsPicked { get; set; }
 }
+
+/// <summary>A new file being added as an annex. The title becomes its subject.</summary>
+public partial class NewAnnexRow(string path, CasesViewModel owner) : ObservableObject
+{
+    public CasesViewModel Owner { get; } = owner;
+    public string Path { get; } = path;
+    public string FileName => System.IO.Path.GetFileName(Path);
+
+    [ObservableProperty]
+    public partial string Title { get; set; } = System.IO.Path.GetFileNameWithoutExtension(path).Replace('_', ' ');
+}
+
+public sealed record TypeChoice(long Id, string Department, string Name)
+{
+    public string Text => $"{Department}: {Name}";
+}
