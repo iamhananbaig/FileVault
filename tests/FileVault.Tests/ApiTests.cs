@@ -153,7 +153,7 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         return engine;
     }
 
-    private static async Task<long> ReplyType(ApiClient api) => (await api.DepartmentsAsync(default)).Single(d => d.Code == "TAX").Types[0].Id;
+    private static async Task<long> ReplyType(ApiClient api) => (await api.DepartmentsAsync(default)).Single(d => d.Code == "TAX").Types.Single(t => t.Code == "Reply").Id;
 
     private static string Fingerprint() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 
@@ -196,7 +196,7 @@ public sealed class ApiTests(ApiServer server) : IClassFixture<ApiServer>
         for (var round = 0; round < 8; round++)
         {
             var latest = file.LatestNumber;
-            var both = await Task.WhenAll(pcs.Select(pc => pc.ReserveVersionAsync(file.Id, latest, Fingerprint(), null, default)));
+            var both = await Task.WhenAll(pcs.Select(pc => pc.ReserveVersionAsync(file.Id, latest, Fingerprint(), null, true, default)));
             Assert.Equal([latest + 1, latest + 2], both.Select(v => v.Number).Order());
             foreach (var version in both) await pcs[0].ConfirmAsync(version.Id, Fingerprint(), 1, default);
             file = (await pcs[0].FindAsync(files[0].RelativePath, default))!;
@@ -337,7 +337,7 @@ public sealed class ApiOutageTests
         await using (var first = NewEngine())
         {
             await first.LoginAsync(server.Url(), "admin@test.local", "password12");
-            var type = (await first.Api.DepartmentsAsync(default))[0].Types[0].Id;
+            var type = (await first.Api.DepartmentsAsync(default))[0].Types.Single(t => t.Code == "Reply").Id;
             server.Stop();
             foreach (var name in new[] { "A", "B" }) first.File(vault.Download(name + ".xlsx", name), type, new DateOnly(2026, 12, 23), name);
             await TestVault.Until(() => first.Queue.Items.All(i => i.Message is not null), "both to wait");

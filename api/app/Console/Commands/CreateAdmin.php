@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Role;
 use App\Models\User;
 use App\Support\Audit;
 use Illuminate\Console\Command;
@@ -37,7 +38,7 @@ class CreateAdmin extends Command
                 'name' => $this->option('name') ?: ($user->name ?: $email),
                 'password' => $password,
                 'password_changed_at' => now(),
-                'role' => User::ADMIN,
+                'role_id' => Role::admin()->id,
                 'is_active' => true,
             ])->save();
             if ($existed) {

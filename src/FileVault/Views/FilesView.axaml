@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core" xmlns:v="using:FileVault.Views"
+             x:Class="FileVault.Views.FilesView" x:DataType="vm:FilesViewModel">
+    <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,20,*">
+        <StackPanel Grid.ColumnSpan="3" Spacing="8" Margin="0,0,0,8">
+            <Border Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+            <Border Classes="notice danger" IsVisible="{Binding MissingText, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding MissingText}" /></Border>
+            <Border Classes="notice good" IsVisible="{Binding Done, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Done}" /></Border>
+            <ItemsControl ItemsSource="{Binding Drafts}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DraftRow">
+                        <Border Classes="card" Margin="0,0,0,8" Padding="12">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Classes="wrap" Text="{Binding Text}" />
+                                    <TextBlock Classes="quiet wrap" Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanAct}">
+                                    <Button Content="Discard draft" CommandParameter="{Binding Key}" Command="{Binding Owner.DiscardDraftCommand}" />
+                                    <Button Content="Continue editing" CommandParameter="{Binding Key}" Command="{Binding Owner.ContinueDraftCommand}" />
+                                    <Button Classes="accent" Content="Finish" IsVisible="{Binding CanFinish}" CommandParameter="{Binding Key}" Command="{Binding Owner.FinishDraftCommand}" />
+                                    <Button Classes="accent" Content="Replace with draft" IsVisible="{Binding NeedsAnswer}" CommandParameter="{Binding Key}" Command="{Binding Owner.ReplaceWithDraftCommand}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <Border Grid.Row="1" Classes="card list">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="12" Spacing="8">
+                    <TextBox Text="{Binding Search}" PlaceholderText="Search names, subjects, cases and changelogs" AutomationProperties.Name="Search files" />
+                    <Grid ColumnDefinitions="*,8,*">
+                        <ComboBox ItemsSource="{Binding DepartmentChoices}" SelectedItem="{Binding DepartmentFilter}" HorizontalAlignment="Stretch" AutomationProperties.Name="Department">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:FilterChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding TypeFilter}" HorizontalAlignment="Stretch" AutomationProperties.Name="Type">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:FilterChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,8,*,8,Auto">
+                        <CalendarDatePicker SelectedDate="{Binding FromDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" PlaceholderText="From date" AutomationProperties.Name="From date" />
+                        <CalendarDatePicker Grid.Column="2" SelectedDate="{Binding ToDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" PlaceholderText="To date" AutomationProperties.Name="To date" />
+                        <Button Grid.Column="4" Content="Clear" Command="{Binding ClearFiltersCommand}" />
+                    </Grid>
+                </StackPanel>
+                <Panel>
+                    <TextBlock Classes="empty" Text="No filed documents match." IsVisible="{Binding !Files.Count}" />
+                    <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}">
+                        <ListBox.ItemTemplate><DataTemplate x:DataType="vm:VaultFileRow"><v:FileItem /></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                </Panel>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Grid.Column="2" Classes="card">
+            <Panel>
+                <TextBlock Classes="empty" Text="Choose a file to see its versions." IsVisible="{Binding !Versions.Count}" />
+                <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding !!Versions.Count}">
+                    <StackPanel Spacing="8" Margin="0,0,0,8">
+                        <TextBlock Classes="heading wrap" Text="{Binding Selected.Name, FallbackValue=''}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="{Binding FinalText}" IsVisible="{Binding CanMarkFinal}" Command="{Binding ToggleFinalCommand}" />
+                            <Button Content="Add due date…" IsVisible="{Binding CanAddDue}" Command="{Binding StartDueCommand}" />
+                        </StackPanel>
+                        <StackPanel Spacing="8" IsVisible="{Binding IsAddingDue}">
+                            <TextBox Text="{Binding DueTitle}" MaxLength="200" PlaceholderText="What is due?" AutomationProperties.Name="What is due" />
+                            <Grid ColumnDefinitions="*,8,*">
+                                <CalendarDatePicker SelectedDate="{Binding DueOn}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" PlaceholderText="Due date" AutomationProperties.Name="Due date" />
+                                <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" PlaceholderText="Responsible" AutomationProperties.Name="Responsible"><ComboBox.ItemTemplate><DataTemplate x:DataType="core:PersonInfo"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Classes="accent" Content="Add" Command="{Binding SaveDueCommand}" />
+                                <Button Content="Cancel" Command="{Binding CancelDueCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <ListBox Grid.Row="1" Margin="-12,0" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:VersionRow">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Classes="strong" Text="{Binding Title, StringFormat='Version {0}'}" />
+                                    <TextBlock Classes="wrap" Text="{Binding Changelog}" />
+                                    <TextBlock Classes="quiet"><Run Text="{Binding When, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Version.UserName, Mode=OneWay}" /></TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel Grid.Row="2" Spacing="8" Margin="0,12,0,0" IsVisible="{Binding HasVersion}">
+                        <Grid ColumnDefinitions="*,8,Auto">
+                            <TextBox Text="{Binding ChangelogText}" MaxLength="1000" PlaceholderText="What changed in this version?" AutomationProperties.Name="Changelog" />
+                            <Button Grid.Column="2" Content="Save changelog" Command="{Binding SaveChangelogCommand}" />
+                        </Grid>
+                        <WrapPanel ItemSpacing="8" LineSpacing="8" IsEnabled="{Binding !IsBusy}">
+                            <Button Content="Open read-only" Command="{Binding OpenVersionCommand}" />
+                            <Button Content="Edit from this version" Command="{Binding EditFromCommand}" />
+                            <Button Content="Restore…" Command="{Binding AskRestoreCommand}" />
+                        </WrapPanel>
+                        <Border Classes="notice warn" IsVisible="{Binding RestoreQuestion, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="wrap" Text="{Binding RestoreQuestion}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Classes="accent" Content="Restore" Command="{Binding RestoreCommand}" />
+                                    <Button Content="Cancel" Command="{Binding CancelRestoreCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Panel>
+        </Border>
+    </Grid>
+</UserControl>

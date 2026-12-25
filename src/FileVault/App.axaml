@@ -3,13 +3,19 @@
              x:Class="FileVault.App"
              xmlns:local="using:FileVault"
              RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+    <!-- "Default" follows Windows. The user can choose Light or Dark in the side menu. -->
 
     <Application.DataTemplates>
         <local:ViewLocator />
     </Application.DataTemplates>
 
     <Application.Styles>
-        <Fluent2Theme />
+        <Fluent2Theme>
+            <Fluent2Theme.Palettes>
+                <ColorPaletteResources x:Key="Light" Accent="#1D4ED8" />
+                <ColorPaletteResources x:Key="Dark" Accent="#3B82F6" />
+            </Fluent2Theme.Palettes>
+        </Fluent2Theme>
+        <StyleInclude Source="/Styles/Look.axaml" />
     </Application.Styles>
 </Application>

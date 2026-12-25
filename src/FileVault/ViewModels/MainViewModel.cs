@@ -10,7 +10,13 @@ using FileVault.Core;
 
 namespace FileVault.ViewModels;
 
-public sealed record QueueRow(Guid Id, string Name, string State, string? Detail, bool CanRetry);
+public enum Page { Home, Cases, Files, Filing, Activity, People, Departments, Settings }
+
+public sealed record QueueRow(Guid Id, string Name, string State, string? Detail, bool CanRetry)
+{
+    public bool IsFiled => State == "Filed";
+    public bool IsFailed => State == "Failed";
+}
 
 public sealed record UnfiledRow(string Path, string Name, string Folder);
 
@@ -18,11 +24,13 @@ public sealed record FileRow(string Name, string State, string Version);
 
 public partial class MainViewModel : ViewModelBase
 {
+    private static readonly string[] Themes = ["System", "Light", "Dark"];
     private readonly VaultEngine? _engine;
     private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
     private readonly Queue<object> _toAsk = [];
     private int _refreshWaiting;
     private bool _asking;
+    private bool _noticesShown;
     private long? _signedInAs;
 
     /// <summary>Used by the designer, and when File Vault cannot start.</summary>
@@ -36,6 +44,9 @@ public partial class MainViewModel : ViewModelBase
         Files = new FilesViewModel(engine, Departments);
         Departments.Loaded += Files.RefreshChoices;
         Settings = new SettingsViewModel(engine);
+        Cases = new CasesViewModel(engine);
+        People = new PeopleViewModel(engine.Api);
+        ThemeIndex = Math.Max(0, Array.IndexOf(Themes, engine.Settings.Theme));
         engine.Queue.Changed += RequestRefresh;
         engine.Downloads.Changed += RequestRefresh;
         engine.Versions.Changed += RequestRefresh;
@@ -56,12 +67,20 @@ public partial class MainViewModel : ViewModelBase
         Refresh();
     }
 
+    /// <summary>How often the lists and reminders are asked for again.</summary>
+    public TimeSpan RefreshEvery { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>The view shows this popup and disposes of it when Closed is raised.</summary>
     public event Action<FilingViewModel>? AskRequested;
 
     public event Action<ChangelogViewModel>? ChangelogRequested;
 
     public event Action<ReminderViewModel>? ReminderRequested;
+
+    public event Action<NoticesViewModel>? NoticesRequested;
+
+    /// <summary>System, Light or Dark.</summary>
+    public event Action<string>? ThemeChanged;
 
     /// <summary>Raised when the user chose to close although files are waiting.</summary>
     public event Action? CloseConfirmed;
@@ -70,11 +89,14 @@ public partial class MainViewModel : ViewModelBase
     public FilesViewModel? Files { get; }
     public DepartmentsViewModel? Departments { get; }
     public SettingsViewModel? Settings { get; }
+    public CasesViewModel? Cases { get; }
+    public PeopleViewModel? People { get; }
 
     [ObservableProperty]
     public partial NewPasswordViewModel? NewPassword { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMessage))]
     public partial string? Problem { get; set; }
 
     [ObservableProperty]
@@ -82,11 +104,18 @@ public partial class MainViewModel : ViewModelBase
     public partial bool IsConnecting { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowSignIn), nameof(IsReady), nameof(IsAdmin))]
+    [NotifyPropertyChangedFor(nameof(ShowSignIn), nameof(IsReady), nameof(CanManageUsers), nameof(CanManageDepartments), nameof(CanManageSettings), nameof(CanFileDocuments))]
     public partial UserInfo? User { get; set; }
 
     [ObservableProperty]
-    public partial int Tab { get; set; }
+    [NotifyPropertyChangedFor(nameof(PageTitle), nameof(PageHint))]
+    public partial Page Page { get; set; }
+
+    [ObservableProperty]
+    public partial int ThemeIndex { get; set; }
+
+    [ObservableProperty]
+    public partial string? UnfiledBadge { get; set; }
 
     [ObservableProperty]
     public partial string VersionStatus { get; set; } = "";
@@ -98,6 +127,7 @@ public partial class MainViewModel : ViewModelBase
     public partial bool IsBackupLate { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMessage))]
     public partial string? CloseWarning { get; set; }
 
     [ObservableProperty]
@@ -115,9 +145,55 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     public partial IReadOnlyList<string> Speeds { get; set; } = [];
 
+    public bool HasMessage => (Problem ?? Error ?? CloseWarning) is not null;
     public bool ShowSignIn => _engine is not null && User is null && !IsConnecting;
     public bool IsReady => User is { MustChangePassword: false };
-    public bool IsAdmin => IsReady && User!.IsAdmin;
+    public bool CanFileDocuments => Can(Permissions.FileDocuments);
+    public bool CanManageUsers => Can(Permissions.ManageUsers);
+    public bool CanManageDepartments => Can(Permissions.ManageDepartments);
+    public bool CanManageSettings => Can(Permissions.ManageSettings);
+    public string PageTitle => Page switch { Page.Files => "Files and history", Page.Filing => "To file", Page.People => "People and roles", Page.Departments => "Departments and types", _ => Page.ToString() };
+    public string PageHint => Page switch
+    {
+        Page.Home => "What is due, and the files you use most",
+        Page.Cases => "Notices, replies and their due dates",
+        Page.Files => "Find a filed document and see every version of it",
+        Page.Filing => "New files from Downloads and Desktop. You can also drop files or Outlook attachments on this window.",
+        Page.Activity => "What File Vault is doing on this PC",
+        Page.People => "Who can sign in, and what each role allows",
+        Page.Departments => "The choices in the filing popup",
+        _ => "The nightly backup of the database",
+    };
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(Error)) OnPropertyChanged(nameof(HasMessage));
+    }
+
+    private bool Can(string permission) => IsReady && User!.Can(permission);
+
+    partial void OnThemeIndexChanged(int value)
+    {
+        if (value < 0 || value >= Themes.Length || _engine is null) return;
+        if (_engine.Settings.Theme != Themes[value]) _engine.SaveTheme(Themes[value]);
+        ThemeChanged?.Invoke(Themes[value]);
+    }
+
+    [RelayCommand]
+    private void Go(Page page)
+    {
+        Page = page;
+        if (page == Page.People) _ = People!.LoadAsync();
+        if (page is Page.Cases or Page.Home) _ = Cases!.LoadAsync();
+    }
+
+    [RelayCommand]
+    private void ShowCase(DueRow due)
+    {
+        Page = Page.Cases;
+        _ = Cases!.ShowAsync(due.Info.CaseId!.Value);
+    }
 
     /// <summary>Signs in with the saved session. Keeps trying while the server cannot be reached.</summary>
     public async Task ConnectAsync()
@@ -189,11 +265,12 @@ public partial class MainViewModel : ViewModelBase
             _signedInAs = null;
             return;
         }
+        if ((Page == Page.People && !CanManageUsers) || (Page == Page.Departments && !CanManageDepartments) || (Page == Page.Settings && !CanManageSettings)) Page = Page.Home;
         if (_signedInAs == User!.Id) return;
         _signedInAs = User.Id;
         Error = null;
         await Departments!.LoadAsync();
-        if (IsAdmin) await Settings!.LoadAsync();
+        if (CanManageSettings) await Settings!.LoadAsync();
         Files!.RefreshDrafts();
         _ = KeepFilesFreshAsync(User.Id);
         AskNext();
@@ -205,8 +282,28 @@ public partial class MainViewModel : ViewModelBase
         while (_signedInAs == user)
         {
             await Files!.LoadAsync();
-            await Task.Delay(TimeSpan.FromMinutes(1));
+            if (!Cases!.HasForm) await Cases.LoadAsync();
+            await CheckNoticesAsync();
+            await Task.Delay(RefreshEvery);
+            try { await _engine!.Api.RefreshUserAsync(CancellationToken.None); }
+            catch (ApiException) { } // Shown by the next load, if it lasts.
         }
+    }
+
+    /// <summary>Reminders missed while the PC was off show at the next start (C5).</summary>
+    private async Task CheckNoticesAsync()
+    {
+        if (_noticesShown || NoticesRequested is null) return;
+        try
+        {
+            var notices = await _engine!.Api.NoticesAsync(CancellationToken.None);
+            if (notices.Reminders.Count + notices.Alerts.Count == 0) return;
+            var popup = new NoticesViewModel(_engine.Api, notices);
+            popup.Closed += () => _noticesShown = false;
+            _noticesShown = true;
+            NoticesRequested(popup);
+        }
+        catch (ApiException) { } // Asked again in a minute.
     }
 
     private void AskChangelog(StoredVersion version)
@@ -231,8 +328,9 @@ public partial class MainViewModel : ViewModelBase
         else if (next is string path && File.Exists(path))
         {
             await Departments!.LoadAsync(); // Picks up changes made on the other PC. If it fails, the last list is used.
-            var popup = new FilingViewModel(_engine!, path, Departments.All);
+            var popup = new FilingViewModel(_engine!, path, Departments.All, Page == Page.Cases ? Cases!.Details?.Info.Id : null);
             popup.Closed += Answered;
+            _ = popup.LoadCasesAsync();
             AskRequested?.Invoke(popup);
         }
         else
@@ -270,6 +368,7 @@ public partial class MainViewModel : ViewModelBase
         Queue = engine.Queue.Items.Take(100).Select(i => new QueueRow(i.Id, Path.GetFileName(i.Original), i.State.ToString(),
             i.Message ?? i.Reserved?.RelativePath, i.State == FilingState.Failed)).ToList();
         Unfiled = engine.Downloads.Unfiled.Select(p => new UnfiledRow(p, Path.GetFileName(p), Path.GetFileName(Path.GetDirectoryName(p)!))).ToList();
+        UnfiledBadge = Unfiled.Count == 0 ? null : Unfiled.Count.ToString();
         Watched = engine.Versions.Files.Select(f => new FileRow(f.Name, Describe(f.State), f.Version == 0 ? "" : $"Version {f.Version}")).ToList();
         Activity = engine.Logs.Activity.Recent;
         Speeds = engine.Logs.Speeds.Recent;

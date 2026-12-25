@@ -8,7 +8,7 @@
         WindowStartupLocation="CenterScreen"
         Title="File Vault reminder">
     <StackPanel Margin="20" Spacing="8">
-        <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" />
+        <TextBlock Classes="heading" Text="{Binding Heading}" />
         <ItemsControl ItemsSource="{Binding Names}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DocumentTypeController;
 use App\Http\Controllers\Api\DueDateController;
 use App\Http\Controllers\Api\FileController;
+use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\UserController;
@@ -26,30 +27,33 @@ Route::middleware('auth:api')->group(function () {
     Route::middleware('password.current')->group(function () {
         Route::get('/departments', [DepartmentController::class, 'index']);
         Route::get('/files', [FileController::class, 'index']);
-        Route::post('/files', [FileController::class, 'store']);
+        Route::post('/files', [FileController::class, 'store'])->middleware('permission:files.create');
         Route::get('/files/{file}/versions', [FileController::class, 'versions']);
         Route::post('/files/{file}/versions', [FileController::class, 'storeVersion']);
-        Route::put('/files/{file}/final', [FileController::class, 'final']);
+        Route::put('/files/{file}/final', [FileController::class, 'final'])->middleware('permission:files.final');
 
-        Route::apiResource('cases', CaseController::class)->only(['index', 'show', 'store', 'update']);
-        Route::post('/cases/{case}/rounds', [CaseController::class, 'startRound']);
-        Route::post('/cases/{case}/files', [CaseController::class, 'addFiles']);
-        Route::patch('/case-files/{caseFile}', [CaseController::class, 'moveFile']);
-        Route::delete('/case-files/{caseFile}', [CaseController::class, 'removeFile']);
-        Route::post('/rounds/{round}/submit', [CaseController::class, 'submit']);
+        Route::apiResource('cases', CaseController::class)->only(['index', 'show']);
         Route::get('/rounds/{round}/submission', [CaseController::class, 'submission']);
-        Route::post('/rounds/{round}/annexes', [CaseController::class, 'addAnnexes']);
-        Route::put('/rounds/{round}/annexes', [CaseController::class, 'orderAnnexes']);
-        Route::patch('/annexes/{annex}', [CaseController::class, 'renameAnnex']);
-        Route::delete('/annexes/{annex}', [CaseController::class, 'removeAnnex']);
-
-        Route::apiResource('due-dates', DueDateController::class)->only(['index', 'store', 'update']);
+        Route::post('/rounds/{round}/submit', [CaseController::class, 'submit'])->middleware('permission:cases.submit');
+        Route::apiResource('due-dates', DueDateController::class)->only(['index']);
+        Route::middleware('permission:cases.manage')->group(function () {
+            Route::apiResource('cases', CaseController::class)->only(['store', 'update']);
+            Route::post('/cases/{case}/rounds', [CaseController::class, 'startRound']);
+            Route::post('/cases/{case}/files', [CaseController::class, 'addFiles']);
+            Route::patch('/case-files/{caseFile}', [CaseController::class, 'moveFile']);
+            Route::delete('/case-files/{caseFile}', [CaseController::class, 'removeFile']);
+            Route::post('/rounds/{round}/annexes', [CaseController::class, 'addAnnexes']);
+            Route::put('/rounds/{round}/annexes', [CaseController::class, 'orderAnnexes']);
+            Route::patch('/annexes/{annex}', [CaseController::class, 'renameAnnex']);
+            Route::delete('/annexes/{annex}', [CaseController::class, 'removeAnnex']);
+            Route::apiResource('due-dates', DueDateController::class)->only(['store', 'update']);
+        });
         Route::get('/notices', [DueDateController::class, 'notices']);
         Route::post('/notices/seen', [DueDateController::class, 'seen']);
         Route::get('/people', [DueDateController::class, 'people']);
 
         Route::put('/files/{file}/favourite', [FileController::class, 'favourite']);
-        Route::post('/files/{file}/restore', [FileController::class, 'restore']);
+        Route::post('/files/{file}/restore', [FileController::class, 'restore'])->middleware('permission:files.restore');
         Route::post('/files/{file}/drafts', [FileController::class, 'startDraft']);
         Route::post('/files/presence', [FileController::class, 'presence']);
         Route::patch('/drafts/{draft}', [FileController::class, 'updateDraft']);
@@ -57,10 +61,17 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/versions/{version}/confirm', [FileController::class, 'confirm']);
         Route::put('/sessions', [SessionController::class, 'update']);
 
-        Route::middleware('admin')->group(function () {
+        Route::middleware('permission:departments.manage')->group(function () {
             Route::apiResource('departments', DepartmentController::class)->only(['store', 'update']);
             Route::apiResource('document-types', DocumentTypeController::class)->only(['store', 'update']);
+        });
+
+        Route::middleware('permission:users.manage')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'store', 'update']);
+            Route::apiResource('roles', RoleController::class)->except('show');
+        });
+
+        Route::middleware('permission:settings.manage')->group(function () {
             Route::apiResource('devices', DeviceController::class)->only(['index', 'update']);
             Route::get('/settings', [SettingController::class, 'index']);
             Route::patch('/settings', [SettingController::class, 'update']);

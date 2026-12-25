@@ -1,0 +1,22 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+        x:Class="FileVault.Views.NoticesWindow" x:DataType="vm:NoticesViewModel"
+        Icon="/Assets/avalonia-logo.ico" Width="480" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File Vault reminder">
+    <StackPanel Margin="20" Spacing="12">
+        <TextBlock Classes="heading" Text="For your attention" />
+        <ScrollViewer MaxHeight="360">
+            <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NoticeRow">
+                        <Border Classes="card" Padding="12" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Spacing="2"><TextBlock Classes="strong wrap" Text="{Binding Title}" /><TextBlock Classes="quiet wrap" Text="{Binding Details}" /></StackPanel>
+                                <Border Grid.Column="1" Margin="8,0,0,0" Classes="badge warn" Classes.danger="{Binding IsLate}" IsVisible="{Binding Badge, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Badge}" /></Border>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <Button Classes="accent" HorizontalAlignment="Right" Content="OK" IsDefault="True" Command="{Binding CloseCommand}" />
+    </StackPanel>
+</Window>

@@ -8,8 +8,6 @@ namespace FileVault.ViewModels;
 /// <summary>The daily reminder of files put off with Later (F5).</summary>
 public partial class ReminderViewModel(MainViewModel main) : ViewModelBase
 {
-    private const int FilingTab = 1;
-
     public event Action? Closed;
     public event Action? ShowRequested;
 
@@ -20,7 +18,7 @@ public partial class ReminderViewModel(MainViewModel main) : ViewModelBase
     [RelayCommand]
     private void Show()
     {
-        main.Tab = FilingTab;
+        main.Page = Page.Filing;
         ShowRequested?.Invoke();
         Closed?.Invoke();
     }

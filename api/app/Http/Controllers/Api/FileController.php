@@ -113,6 +113,7 @@ class FileController extends Controller
             ...($request->input('case.new_case') ? $this->nested('case.new_case', CaseController::DETAILS) : ['case.case_id' => ['required_with:case', 'integer', 'exists:cases,id']]),
             ...($request->input('case.new_round') ? $this->nested('case.new_round', CaseController::ROUND) : []),
         ]);
+        abort_if(isset($data['case']) && ! $request->user()->allows('cases.manage'), 403, 'Your role does not allow changing cases. Ask an admin.');
         $file = $this->filing->reserveFile($data, $request->user()->id);
 
         return response()->json([

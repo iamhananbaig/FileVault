@@ -57,7 +57,7 @@ public class VersionerTests
         var book = _vault.Filed("Book1.xlsx", "100");
         await Store(book);
         _vault.Write("Book1.xlsx", "150!");
-        var elsewhere = await _vault.Registry.ReserveVersionAsync(1, 1, "", null, default);
+        var elsewhere = await _vault.Registry.ReserveVersionAsync(1, 1, "", null, true, default);
         await _vault.Registry.ConfirmAsync(elsewhere.Id, await FileCopier.HashAsync(book, default), 4, default);
         Assert.Equal((VersionOutcome.Unchanged, 2), await Store(book));
     }

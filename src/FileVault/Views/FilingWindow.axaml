@@ -1,41 +1,66 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:FileVault.ViewModels"
-        xmlns:core="using:FileVault.Core"
-        x:Class="FileVault.Views.FilingWindow"
-        x:DataType="vm:FilingViewModel"
-        Icon="/Assets/avalonia-logo.ico"
-        Width="420" SizeToContent="Height" CanResize="False" Topmost="True"
-        WindowStartupLocation="CenterScreen"
-        Title="File this document">
-    <StackPanel Margin="20" Spacing="8">
-        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+        x:Class="FileVault.Views.FilingWindow" x:DataType="vm:FilingViewModel"
+        Icon="/Assets/avalonia-logo.ico" Width="520" SizeToContent="Height" CanResize="False" Topmost="True" WindowStartupLocation="CenterScreen" Title="File this document">
+    <StackPanel Margin="20" Spacing="12">
+        <TextBlock Classes="heading wrap" Text="{Binding FileName}" />
+        <Grid ColumnDefinitions="*,12,*">
+            <StackPanel><TextBlock Classes="label" Text="Department" />
+                <AutoCompleteBox x:Name="DepartmentBox" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department, Mode=TwoWay}" FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search" ValueMemberBinding="{Binding Name, DataType={x:Type core:DepartmentInfo}}" AutomationProperties.Name="Department">
+                    <AutoCompleteBox.ItemTemplate><DataTemplate x:DataType="core:DepartmentInfo"><TextBlock Text="{Binding Name}" /></DataTemplate></AutoCompleteBox.ItemTemplate>
+                </AutoCompleteBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Type" />
+                <AutoCompleteBox x:Name="TypeBox" ItemsSource="{Binding Types}" SelectedItem="{Binding Type, Mode=TwoWay}" FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search" ValueMemberBinding="{Binding Name, DataType={x:Type core:DocumentTypeInfo}}" AutomationProperties.Name="Type">
+                    <AutoCompleteBox.ItemTemplate><DataTemplate x:DataType="core:DocumentTypeInfo"><TextBlock Text="{Binding Name}" /></DataTemplate></AutoCompleteBox.ItemTemplate>
+                </AutoCompleteBox>
+            </StackPanel>
+        </Grid>
 
-        <TextBlock Text="Department" Margin="0,8,0,0" />
-        <AutoCompleteBox x:Name="DepartmentBox" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department, Mode=TwoWay}"
-                         FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search"
-                         ValueMemberBinding="{Binding Name, DataType={x:Type core:DepartmentInfo}}" AutomationProperties.Name="Department">
-            <AutoCompleteBox.ItemTemplate>
-                <DataTemplate x:DataType="core:DepartmentInfo"><TextBlock Text="{Binding Name}" /></DataTemplate>
-            </AutoCompleteBox.ItemTemplate>
-        </AutoCompleteBox>
+        <Border Classes="card" Padding="14" IsVisible="{Binding AsksForCase}">
+            <StackPanel Spacing="10">
+                <TextBlock Classes="label" Margin="0" Text="Which case is this for?" />
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                    <RadioButton GroupName="Case" Content="New case" IsVisible="{Binding IsNotice}" IsChecked="{Binding IsNewCase}" />
+                    <RadioButton GroupName="Case" Content="Existing case" IsChecked="{Binding IsExistingCase}" />
+                    <RadioButton GroupName="Case" Content="No case" IsChecked="{Binding IsNoCase}" />
+                </StackPanel>
 
-        <TextBlock Text="Type" />
-        <AutoCompleteBox x:Name="TypeBox" ItemsSource="{Binding Types}" SelectedItem="{Binding Type, Mode=TwoWay}"
-                         FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search"
-                         ValueMemberBinding="{Binding Name, DataType={x:Type core:DocumentTypeInfo}}" AutomationProperties.Name="Type">
-            <AutoCompleteBox.ItemTemplate>
-                <DataTemplate x:DataType="core:DocumentTypeInfo"><TextBlock Text="{Binding Name}" /></DataTemplate>
-            </AutoCompleteBox.ItemTemplate>
-        </AutoCompleteBox>
+                <StackPanel Spacing="10" IsVisible="{Binding ShowNewCase}">
+                    <Grid ColumnDefinitions="2*,12,*">
+                        <StackPanel><TextBlock Classes="label" Text="Case title" /><TextBox Text="{Binding CaseTitle}" MaxLength="200" AutomationProperties.Name="Case title" /></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Short code" /><TextBox Text="{Binding CaseCode}" MaxLength="30" PlaceholderText="PRA-Nov26" AutomationProperties.Name="Short code" /></StackPanel>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,10,Auto">
+                        <StackPanel><TextBlock Classes="label" Text="Authority" /><TextBox Text="{Binding Authority}" MaxLength="100" AutomationProperties.Name="Authority" /></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Tax type" /><TextBox Text="{Binding TaxType}" MaxLength="100" AutomationProperties.Name="Tax type" /></StackPanel>
+                        <StackPanel Grid.Row="2"><TextBlock Classes="label" Text="Tax period" /><TextBox Text="{Binding TaxPeriod}" MaxLength="100" AutomationProperties.Name="Tax period" /></StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="2"><TextBlock Classes="label" Text="Reference no." /><TextBox Text="{Binding Reference}" MaxLength="100" AutomationProperties.Name="Reference number" /></StackPanel>
+                    </Grid>
+                </StackPanel>
 
-        <TextBlock Text="Date" />
-        <CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Date" />
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowExisting}">
+                    <AutoCompleteBox x:Name="CaseBox" ItemsSource="{Binding Cases}" SelectedItem="{Binding Case, Mode=TwoWay}" FilterMode="Contains" MinimumPrefixLength="0" PlaceholderText="Type to search" ValueMemberBinding="{Binding Name, DataType={x:Type vm:CaseChoice}}" AutomationProperties.Name="Case">
+                        <AutoCompleteBox.ItemTemplate><DataTemplate x:DataType="vm:CaseChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></AutoCompleteBox.ItemTemplate>
+                    </AutoCompleteBox>
+                    <ComboBox Grid.Column="1" Width="130" Margin="12,0,0,0" ItemsSource="{Binding Rounds}" SelectedItem="{Binding Round}" IsVisible="{Binding ShowRound}" PlaceholderText="Round" AutomationProperties.Name="Round">
+                        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:RoundChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
 
-        <TextBlock Text="Subject" />
-        <TextBox Text="{Binding Subject}" MaxLength="80" PlaceholderText="For example, PRA Notice" AutomationProperties.Name="Subject" />
+                <Grid ColumnDefinitions="*,12,*,12,*" IsVisible="{Binding ShowNotice}">
+                    <StackPanel><TextBlock Classes="label" Text="Notice no." /><TextBox Text="{Binding NoticeNo}" MaxLength="100" AutomationProperties.Name="Notice number" /></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Received on" /><CalendarDatePicker SelectedDate="{Binding ReceivedOn}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Received on" /></StackPanel>
+                    <StackPanel Grid.Column="4"><TextBlock Classes="label" Text="Reply due on" /><CalendarDatePicker SelectedDate="{Binding DueOn}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Reply due on" /></StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
 
-        <TextBlock Text="{Binding Error}" Foreground="#D13438" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,12,160">
+            <StackPanel><TextBlock Classes="label" Text="Subject" /><TextBox Text="{Binding Subject}" MaxLength="80" PlaceholderText="{Binding SubjectHint}" AutomationProperties.Name="Subject" /></StackPanel>
+            <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Document date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Document date" /></StackPanel>
+        </Grid>
+
+        <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
             <Button Content="Later" Command="{Binding LaterCommand}" />
             <Button Classes="accent" Content="File" IsDefault="True" Command="{Binding FileCommand}" />

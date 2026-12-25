@@ -71,6 +71,9 @@ public sealed class HistoryService(
         else opener.Open(path);
     }
 
+    /// <summary>Opens a folder the app made in File Explorer.</summary>
+    public void ShowFolder(string folder) => opener.ShowInFolder(Directory.EnumerateFiles(folder).Order(StringComparer.Ordinal).First());
+
     /// <summary>Makes an older version the main file again, as a new version (V6, V7). Returns the new number.</summary>
     public async Task<int> RestoreAsync(string main, VersionInfo version, CancellationToken cancel)
     {
@@ -218,7 +221,7 @@ public sealed class HistoryService(
             return;
         }
 
-        var reserved = await registry.ReserveVersionAsync(draft.FileId, latest.LatestNumber, hash, draft.DraftId, cancel);
+        var reserved = await registry.ReserveVersionAsync(draft.FileId, latest.LatestNumber, hash, draft.DraftId, true, cancel);
         await ReplaceAsync(new Replacement(draft.Key, draft.Main, draft.RelativePath, hash, reserved, stored), cancel);
         Save(draft with { State = DraftState.Finished, Message = null });
         logs.Note($"{draft.Main}: stored version {reserved.Number}, based on {draft.BasedOn}");
@@ -369,7 +372,7 @@ public sealed class HistoryService(
         }
     }
 
-    private async Task<string> CheckedSourceAsync(VersionInfo version, CancellationToken cancel)
+    internal async Task<string> CheckedSourceAsync(VersionInfo version, CancellationToken cancel)
     {
         var path = paths.FromRelative(version.RelativePath);
         if (!File.Exists(path)) throw new InvalidDataException($"The stored copy of version {version.VersionNo} is missing.");

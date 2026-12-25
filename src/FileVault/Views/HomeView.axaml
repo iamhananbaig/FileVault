@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core" xmlns:v="using:FileVault.Views"
+             x:Class="FileVault.Views.HomeView" x:DataType="vm:MainViewModel" x:Name="Root">
+    <Grid RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,20,*">
+        <StackPanel Grid.ColumnSpan="3" Spacing="8" Margin="0,0,0,8" IsVisible="{Binding Files.Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Border Classes="notice danger"><TextBlock Classes="wrap" Text="{Binding Files.Error}" /></Border>
+        </StackPanel>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="card list" Margin="0,0,0,20">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Due dates" />
+                <TextBlock DockPanel.Dock="Top" Classes="quiet wrap" Margin="12,0,12,12" Text="Nothing is due. Dates from notices and cases show here." IsVisible="{Binding !Cases.DueDates.Count}" />
+                <ScrollViewer MaxHeight="210">
+                    <ItemsControl Classes="rows" ItemsSource="{Binding Cases.DueDates}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DueRow">
+                                <Grid ColumnDefinitions="130,*,Auto">
+                                    <Border Classes="badge" Classes.danger="{Binding Due.IsLate}" Classes.warn="{Binding Due.IsSoon}" ToolTip.Tip="{Binding Due.Day}"><TextBlock Text="{Binding Due.Text}" /></Border>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Classes="cut" Text="{Binding Info.Title}" />
+                                        <TextBlock Classes="quiet cut" Text="{Binding Who}" />
+                                    </StackPanel>
+                                    <Panel Grid.Column="2">
+                                        <Button Content="Open case" IsVisible="{Binding HasCase}" CommandParameter="{Binding}" Command="{Binding #Root.((vm:MainViewModel)DataContext).ShowCaseCommand}" />
+                                        <Button Content="Mark as done" IsVisible="{Binding !HasCase}" IsEnabled="{Binding CanChange}" CommandParameter="{Binding}" Command="{Binding Owner.FinishDueCommand}" />
+                                    </Panel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="2" Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Recent files" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Files you file or open will show here." IsVisible="{Binding !Files.Recent.Count}" />
+                    <ScrollViewer>
+                        <ItemsControl Classes="rows" ItemsSource="{Binding Files.Recent}">
+                            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:VaultFileRow"><v:FileItem /></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Panel>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="2" Grid.Column="2" Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Favourites" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Press the star beside a file to keep it here." IsVisible="{Binding !Files.Favourites.Count}" />
+                    <ScrollViewer>
+                        <ItemsControl Classes="rows" ItemsSource="{Binding Files.Favourites}">
+                            <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:VaultFileRow"><v:FileItem /></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Panel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -10,8 +10,9 @@ using FileVault.Core;
 namespace FileVault.ViewModels;
 
 /// <summary>A department or type being edited.</summary>
-public partial class NameRow(long id, string code, string name, bool isActive) : ObservableObject
+public partial class NameRow(DepartmentsViewModel owner, long id, string code, string name, bool isActive) : ObservableObject
 {
+    public DepartmentsViewModel Owner { get; } = owner;
     public long Id { get; } = id;
     public string Code { get; } = code;
 
@@ -54,7 +55,7 @@ public partial class DepartmentsViewModel(ApiClient api) : ViewModelBase
     public IReadOnlyList<DepartmentInfo> All => _all;
 
     partial void OnSelectedChanged(NameRow? value) =>
-        Types = _all.FirstOrDefault(d => d.Id == value?.Id)?.Types.Select(t => new NameRow(t.Id, t.Code, t.Name, t.IsActive)).ToList() ?? [];
+        Types = _all.FirstOrDefault(d => d.Id == value?.Id)?.Types.Select(t => new NameRow(this, t.Id, t.Code, t.Name, t.IsActive)).ToList() ?? [];
 
     public Task LoadAsync() => TryAsync(ReloadAsync);
 
@@ -62,7 +63,7 @@ public partial class DepartmentsViewModel(ApiClient api) : ViewModelBase
     {
         var selected = Selected?.Id;
         _all = await api.DepartmentsAsync(CancellationToken.None);
-        Departments = _all.Select(d => new NameRow(d.Id, d.Code, d.Name, d.IsActive)).ToList();
+        Departments = _all.Select(d => new NameRow(this, d.Id, d.Code, d.Name, d.IsActive)).ToList();
         Selected = Departments.FirstOrDefault(d => d.Id == selected) ?? Departments.FirstOrDefault();
         Loaded?.Invoke();
     }

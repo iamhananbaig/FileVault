@@ -21,7 +21,7 @@ public sealed record EngineOptions
 }
 
 /// <summary>What this PC remembers between runs. The refresh token is not here: see ITokenStore.</summary>
-public sealed record AppSettings(Guid Device, string Server = "", string Email = "", long? DeviceId = null);
+public sealed record AppSettings(Guid Device, string Server = "", string Email = "", long? DeviceId = null, string Theme = "System");
 
 /// <summary>Everything that runs in the background.</summary>
 public sealed class VaultEngine : IAsyncDisposable
@@ -61,6 +61,7 @@ public sealed class VaultEngine : IAsyncDisposable
         var versioner = new Versioner(paths, _writer, journal, api, time);
         Versions = new VersionWatcher(paths, _writer, probe, versioner, journal, api, Logs, _transfer, options, () => Backup.ChosenElsewhere, time);
         History = new HistoryService(paths, _writer, api, journal, versioner, probe, opener, Logs, _transfer, options, time);
+        Submissions = new SubmissionFolder(paths, _writer, Logs, _transfer);
         _speedProbes = speedProbes(_writer).ToList();
 
         api.Changed += () =>
@@ -77,6 +78,7 @@ public sealed class VaultEngine : IAsyncDisposable
     public VersionWatcher Versions { get; }
     public HistoryService History { get; }
     public BackupRunner Backup { get; }
+    public SubmissionFolder Submissions { get; }
     public AppSettings Settings => _settings.All[0];
 
     /// <summary>Set when a background task stopped for good. Nothing is lost, but the app must be restarted.</summary>
@@ -113,15 +115,30 @@ public sealed class VaultEngine : IAsyncDisposable
         _settings.Save(Settings with { Server = server.Trim(), Email = email.Trim(), DeviceId = Api.DeviceId });
     }
 
+    /// <summary>System, Light or Dark.</summary>
+    public void SaveTheme(string theme) => _settings.Save(Settings with { Theme = theme });
+
     /// <summary>Returns false when a password is needed.</summary>
     public Task<bool> ResumeAsync() => Settings.Server.Length == 0 ? Task.FromResult(false)
         : Api.ResumeAsync(Settings.Server, Settings.Device, Settings.DeviceId, _stop.Token);
 
     /// <summary>Adds a file from the popup to the queue.</summary>
-    public void File(string path, long documentTypeId, DateOnly date, string subject)
+    public void File(string path, long documentTypeId, DateOnly date, string subject, CaseLink? link = null)
     {
-        Queue.Add(path, documentTypeId, date, subject);
+        Queue.Add(path, documentTypeId, date, subject, link);
         Downloads.Mark(path, SeenState.Filing);
+    }
+
+    /// <summary>Puts a copy of a stored version in Downloads and asks where to file it, as a new document (T6).</summary>
+    public async Task StartFromCopyAsync(VersionInfo version, string name)
+    {
+        var source = await History.CheckedSourceAsync(version, _stop.Token);
+        var problem = await Task.Run(() => Downloads.Accept([new DroppedFile(name, null, target =>
+        {
+            using var stream = System.IO.File.OpenRead(source);
+            stream.CopyTo(target);
+        })]));
+        if (problem is not null) throw new IOException(problem);
     }
 
     public async ValueTask DisposeAsync()

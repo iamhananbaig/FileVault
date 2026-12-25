@@ -10,12 +10,14 @@ using FileVault.Core;
 
 namespace FileVault.ViewModels;
 
-public sealed record VaultFileRow(FileInfoRow File)
+public sealed record VaultFileRow(FileInfoRow File, FilesViewModel Owner)
 {
     public string Name => Path.GetFileName(File.RelativePath);
-    public string Folder => Path.GetDirectoryName(File.RelativePath)!.Replace('\\', '/');
-    public string Star => File.IsFavourite ? "★" : "☆";
+    /// <summary>The subject comes first, because file names all start alike and get cut off.</summary>
+    public string Title => File.RelativePath.Split('/') is { Length: > 2 } parts ? $"{File.Subject} · {parts[1]}" : File.Subject;
     public string StarHint => File.IsFavourite ? "Remove from favourites" : "Add to favourites";
+    public bool IsFinal => File.FinalVersion is not null;
+    public bool IsMissing => File.Status == "missing";
     public string Status => File.Status == "missing" ? "Missing"
         : File.OpenBy.Count > 0 ? $"Open: {string.Join(", ", File.OpenBy)}" : $"Version {File.CurrentVersion}";
 }
@@ -30,7 +32,7 @@ public sealed record VersionRow(VersionInfo Version)
     public string Changelog => Version.Changelog ?? "Add changelog";
 }
 
-public sealed record DraftRow(Guid Key, string Text, string? Message, bool CanAct, bool CanFinish, bool NeedsAnswer);
+public sealed record DraftRow(FilesViewModel Owner, Guid Key, string Text, string? Message, bool CanAct, bool CanFinish, bool NeedsAnswer);
 
 /// <summary>Finds filed documents and works with their versions (V5 to V12).</summary>
 public partial class FilesViewModel : ViewModelBase
@@ -75,6 +77,7 @@ public partial class FilesViewModel : ViewModelBase
     public partial IReadOnlyList<VaultFileRow> Files { get; set; } = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FinalText), nameof(CanMarkFinal), nameof(CanAddDue))]
     public partial VaultFileRow? Selected { get; set; }
 
     [ObservableProperty]
@@ -102,6 +105,17 @@ public partial class FilesViewModel : ViewModelBase
     [ObservableProperty]
     public partial IReadOnlyList<DraftRow> Drafts { get; set; } = [];
 
+    // A due date for the chosen file (C4)
+    [ObservableProperty] public partial bool IsAddingDue { get; set; }
+    [ObservableProperty] public partial string DueTitle { get; set; } = "";
+    [ObservableProperty] public partial DateTime? DueOn { get; set; }
+    [ObservableProperty] public partial IReadOnlyList<PersonInfo> People { get; set; } = [];
+    [ObservableProperty] public partial PersonInfo? Person { get; set; }
+
+    public string FinalText => Selected?.IsFinal == true ? "No longer Final" : "Mark as Final";
+    public bool CanMarkFinal => Selected is not null && _engine.Api.User?.Can(Permissions.MarkFinal) == true;
+    public bool CanAddDue => _engine.Api.User?.Can(Permissions.ManageCases) == true;
+    private bool CanRestore => HasVersion && _engine.Api.User?.Can(Permissions.Restore) == true;
     public bool HasVersion => SelectedVersion is not null;
     private bool CanSaveChangelog => HasVersion && !string.IsNullOrWhiteSpace(ChangelogText) && ChangelogText.Trim() != SelectedVersion!.Version.Changelog;
 
@@ -155,6 +169,7 @@ public partial class FilesViewModel : ViewModelBase
         if (_reloading) return;
         Versions = [];
         SelectedVersion = null;
+        IsAddingDue = false;
         _ = LoadVersionsAsync(null);
     }
 
@@ -179,14 +194,14 @@ public partial class FilesViewModel : ViewModelBase
             MissingText = missing.Count == 0 ? null
                 : $"Missing from the vault: {string.Join(", ", missing.Take(3).Select(f => Path.GetFileName(f.RelativePath)))}{(missing.Count > 3 ? $" and {missing.Count - 3} more" : "")}. Restore the last version to bring a file back.";
 
-            Recent = recent.Take(20).Select(f => new VaultFileRow(f)).ToList();
-            Favourites = favourites.Select(f => new VaultFileRow(f)).ToList();
+            Recent = recent.Take(20).Select(f => new VaultFileRow(f, this)).ToList();
+            Favourites = favourites.Select(f => new VaultFileRow(f, this)).ToList();
 
             var (file, version) = (Selected?.File.Id, SelectedVersion?.Version.Id);
             var text = ChangelogText;
             var editing = CanSaveChangelog;
             _reloading = true; // The list box clears its selection when the list is replaced.
-            Files = files.Select(f => new VaultFileRow(f)).ToList();
+            Files = files.Select(f => new VaultFileRow(f, this)).ToList();
             Selected = Files.FirstOrDefault(f => f.File.Id == file);
             _reloading = false;
             if (Selected is null)
@@ -204,7 +219,7 @@ public partial class FilesViewModel : ViewModelBase
     }
 
     /// <summary>Shows drafts from this PC. Called on the screen's thread.</summary>
-    public void RefreshDrafts() => Drafts = _engine.History.Drafts.Select(d => new DraftRow(d.Key,
+    public void RefreshDrafts() => Drafts = _engine.History.Drafts.Select(d => new DraftRow(this, d.Key,
         $"Draft of {Path.GetFileName(d.Main)} from version {d.BasedOn}: {Describe(d.State)}", d.Message,
         d.State is DraftState.Open or DraftState.Offered or DraftState.NeedsAnswer, d.State is DraftState.Open or DraftState.Offered,
         d.State == DraftState.NeedsAnswer)).ToList();
@@ -247,7 +262,7 @@ public partial class FilesViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(HasVersion))]
     private Task EditFromAsync() => ActAsync(null, () => _engine.History.StartDraftAsync(Selected!.File.RelativePath, SelectedVersion!.Version, CancellationToken.None));
 
-    [RelayCommand(CanExecute = nameof(HasVersion))]
+    [RelayCommand(CanExecute = nameof(CanRestore))]
     private void AskRestore() =>
         RestoreQuestion = $"Make version {SelectedVersion!.Version.VersionNo} the current content of {Selected!.Name}? The content there now stays in the history.";
 
@@ -270,6 +285,37 @@ public partial class FilesViewModel : ViewModelBase
     {
         await _engine.Api.SetChangelogAsync(SelectedVersion!.Version.Id, ChangelogText.Trim(), CancellationToken.None);
         await LoadVersionsAsync(SelectedVersion.Version.Id);
+    });
+
+    /// <summary>Everyone is told if a Final file changes (C2).</summary>
+    [RelayCommand]
+    private Task ToggleFinalAsync()
+    {
+        var final = !Selected!.IsFinal;
+        return ActAsync(final ? "Marked as Final. Everyone is told if it changes." : "No longer Final.", async () =>
+        {
+            await _engine.Api.SetFinalAsync(Selected.File.Id, final, CancellationToken.None);
+            await LoadAsync();
+        });
+    }
+
+    [RelayCommand]
+    private Task StartDueAsync() => ActAsync(null, async () =>
+    {
+        (DueTitle, DueOn, IsAddingDue) = ("", null, true);
+        People = await _engine.Api.PeopleAsync(CancellationToken.None);
+        Person = People.FirstOrDefault(p => p.Id == _engine.Api.User?.Id);
+    });
+
+    [RelayCommand]
+    private void CancelDue() => IsAddingDue = false;
+
+    [RelayCommand]
+    private Task SaveDueAsync() => ActAsync("Due date added. It shows on Home.", async () =>
+    {
+        if (DueOn is not { } day || Person is null) throw new InvalidDataException("Choose a date and who is responsible.");
+        await _engine.Api.AddDueDateAsync(null, Selected!.File.Id, DueTitle.Trim(), DateOnly.FromDateTime(day), Person.Id, CancellationToken.None);
+        IsAddingDue = false;
     });
 
     [RelayCommand]

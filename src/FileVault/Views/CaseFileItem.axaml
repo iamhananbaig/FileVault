@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+             x:Class="FileVault.Views.CaseFileItem" x:DataType="vm:CaseFileRow">
+    <StackPanel Spacing="8" Margin="0,6">
+        <Grid ColumnDefinitions="130,*,Auto,Auto">
+            <Border Classes="badge"><TextBlock Text="{Binding Label}" /></Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Classes="cut" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                <TextBlock Classes="quiet" Text="{Binding SentText}" IsVisible="{Binding SentText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </StackPanel>
+            <Button Grid.Column="2" Margin="8,0,0,0" Content="Open" Command="{Binding Owner.OpenFileCommand}" CommandParameter="{Binding}" />
+            <Button Grid.Column="3" Margin="8,0,0,0" Content="More" IsVisible="{Binding CanManage}" AutomationProperties.Name="{Binding Name, StringFormat='More actions for {0}'}">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Header="Add annexes…" IsVisible="{Binding CanAnnex}" Command="{Binding Owner.AddAnnexesCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Start a further reply from this" IsVisible="{Binding IsReply}" Command="{Binding Owner.CopyReplyCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Move or change label…" IsVisible="{Binding CanMove}" Command="{Binding Owner.MoveCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Take out of this case" IsVisible="{Binding CanRemove}" Command="{Binding Owner.RemoveCommand}" CommandParameter="{Binding}" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Annexes}" Margin="130,0,0,0" IsVisible="{Binding !!Annexes.Count}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AnnexRow">
+                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Classes="cut" Text="{Binding Title}" />
+                            <TextBlock Classes="quiet cut"><Run Text="{Binding FileName, Mode=OneWay}" /></TextBlock>
+                            <TextBlock Classes="quiet" Text="{Binding Sent}" IsVisible="{Binding Sent, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" IsVisible="{Binding CanChange}">
+                            <Button Classes="icon" ToolTip.Tip="Move up" AutomationProperties.Name="Move annex up" Command="{Binding Owner.AnnexUpCommand}" CommandParameter="{Binding}"><Path Classes="icon" Data="{StaticResource IconUp}" /></Button>
+                            <Button Classes="icon" ToolTip.Tip="Move down" AutomationProperties.Name="Move annex down" Command="{Binding Owner.AnnexDownCommand}" CommandParameter="{Binding}"><Path Classes="icon" Data="{StaticResource IconDown}" /></Button>
+                            <Button Content="Remove" ToolTip.Tip="The file stays in the vault" Command="{Binding Owner.RemoveAnnexCommand}" CommandParameter="{Binding}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Margin="8,0,0,0" Content="Open" Command="{Binding Owner.OpenAnnexCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

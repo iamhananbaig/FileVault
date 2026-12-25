@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+             x:Class="FileVault.Views.ActivityView" x:DataType="vm:MainViewModel">
+    <Grid RowDefinitions="*,20,*" ColumnDefinitions="3*,20,2*">
+        <Border Grid.ColumnSpan="3" Classes="card list">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="12,8"><TextBlock Classes="heading" Text="Watched files" /><TextBlock Classes="quiet wrap" Text="{Binding VersionStatus}" /></StackPanel>
+                <ListBox ItemsSource="{Binding Watched}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FileRow">
+                            <Grid ColumnDefinitions="*,150,100">
+                                <TextBlock Classes="cut" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                                <TextBlock Grid.Column="1" Text="{Binding State}" />
+                                <TextBlock Grid.Column="2" Classes="quiet" Text="{Binding Version}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="2" Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Log" />
+                <ListBox ItemsSource="{Binding Activity}"><ListBox.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="quiet wrap" Text="{Binding}" /></DataTemplate></ListBox.ItemTemplate></ListBox>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="2" Grid.Column="2" Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Speeds" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Speeds are measured every hour." IsVisible="{Binding !Speeds.Count}" />
+                    <ListBox ItemsSource="{Binding Speeds}"><ListBox.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="quiet wrap" Text="{Binding}" /></DataTemplate></ListBox.ItemTemplate></ListBox>
+                </Panel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

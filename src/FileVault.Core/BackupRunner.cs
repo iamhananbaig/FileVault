@@ -57,7 +57,7 @@ public sealed class BackupRunner(
             var wait = CheckEvery;
             try
             {
-                if (api.User is { IsAdmin: true, MustChangePassword: false }) await CheckAsync(cancel);
+                if (api.User is { MustChangePassword: false } user && user.Can(Permissions.ManageSettings)) await CheckAsync(cancel);
                 else SetStatus(null, false);
                 failures = 0;
             }

@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\RequirePasswordChange;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -22,7 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // There is no login page to send guests to: always answer 401 JSON.
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias([
-            'admin' => EnsureAdmin::class,
+            'permission' => EnsurePermission::class,
             'password.current' => RequirePasswordChange::class,
         ]);
     })

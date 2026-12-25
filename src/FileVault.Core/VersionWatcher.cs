@@ -243,7 +243,7 @@ public sealed class VersionWatcher(
             await transfer.WaitAsync(cancel);
             try
             {
-                var result = await versioner.StoreAsync(file.Path, cancel);
+                var result = await versioner.StoreAsync(file.Path, cancel, file.OpenedHere);
                 file.Detector.Settle(result.Stamp);
                 file.Failures = 0;
                 switch (result.Outcome)

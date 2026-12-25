@@ -214,7 +214,7 @@ public sealed class FakeRegistry : IVersionRegistry
         _rows.Where(r => r.Path.Equals(relativePath, StringComparison.OrdinalIgnoreCase) && r.Sha256 is not null)
             .MaxBy(r => r.Version.Number) is { } row ? new RemoteFile(row.FileId, row.Version.Number, row.Sha256!) : null);
 
-    public Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, CancellationToken cancel) =>
+    public Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, bool editedHere, CancellationToken cancel) =>
         Answer("version", () => Next(fileId, draftId is null ? $"{fileId} after {after}" : $"draft {draftId}",
             basedOn: _drafts.Values.FirstOrDefault(d => d.Id == draftId)?.BasedOn));
 

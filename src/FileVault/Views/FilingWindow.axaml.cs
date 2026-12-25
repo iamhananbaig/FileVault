@@ -14,6 +14,7 @@ public partial class FilingWindow : Window
         InitializeComponent();
         SetUpSearch(DepartmentBox, item => ((DepartmentInfo)item).Name);
         SetUpSearch(TypeBox, item => ((DocumentTypeInfo)item).Name);
+        SetUpSearch(CaseBox, item => ((CaseChoice)item).Name);
         Opened += (_, _) => DepartmentBox.Focus();
     }
 

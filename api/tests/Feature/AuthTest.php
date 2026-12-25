@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
-use App\Models\User;
+use App\Models\Role;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -17,7 +17,7 @@ class AuthTest extends TestCase
     {
         $this->getJson('/api/v1/auth/me')->assertUnauthorized();
         $this->as('rubbish')->getJson('/api/v1/auth/me')->assertUnauthorized();
-        $this->as()->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('role', 'admin');
+        $this->as()->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('is_admin', true);
     }
 
     public function test_an_expired_access_token_is_refused_and_can_be_refreshed(): void
@@ -79,7 +79,7 @@ class AuthTest extends TestCase
 
     public function test_a_new_user_must_set_their_own_password(): void
     {
-        $this->as()->postJson('/api/v1/users', ['name' => 'New', 'email' => 'New@Test.local', 'role' => 'staff', 'password' => 'temporary1'])->assertCreated();
+        $this->as()->postJson('/api/v1/users', ['name' => 'New', 'email' => 'New@Test.local', 'role_id' => $this->staff(), 'password' => 'temporary1'])->assertCreated();
         $login = $this->login('new@test.local', password: 'temporary1');
         $token = $login->json('access_token');
         $this->as($token)->getJson('/api/v1/departments')->assertForbidden()->assertJsonPath('code', 'password_change_required');
@@ -105,13 +105,18 @@ class AuthTest extends TestCase
     public function test_an_admin_cannot_lock_themselves_out(): void
     {
         $this->as()->patchJson("/api/v1/users/{$this->admin->id}", ['is_active' => false])->assertUnprocessable();
-        $this->as()->patchJson("/api/v1/users/{$this->admin->id}", ['role' => User::STAFF])->assertUnprocessable();
+        $this->as()->patchJson("/api/v1/users/{$this->admin->id}", ['role_id' => $this->staff()])->assertUnprocessable();
     }
 
     public function test_the_console_adds_the_first_admin(): void
     {
         $this->artisan('app:create-admin', ['email' => 'boss@test.local', '--name' => 'Boss'])
             ->expectsQuestion('Password (at least 10 characters, with letters and numbers)', 'long-enough-1')->assertSuccessful();
-        $this->login('boss@test.local', password: 'long-enough-1')->assertJsonPath('user.role', 'admin');
+        $this->login('boss@test.local', password: 'long-enough-1')->assertJsonPath('user.is_admin', true);
+    }
+
+    private function staff(): int
+    {
+        return Role::where('name', 'Staff')->value('id');
     }
 }

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using FileVault.Core;
 using FileVault.ViewModels;
 using FileVault.Views;
@@ -36,6 +37,11 @@ public partial class App : Application
                 main = new MainViewModel($"{error.Message} Close File Vault and start it again.");
             }
 
+            if (engine is not null)
+            {
+                UseTheme(engine.Settings.Theme);
+                main.ThemeChanged += UseTheme;
+            }
             var window = new MainWindow { DataContext = main };
             desktop.MainWindow = window;
             if (engine is not null) Run(engine, main, window, desktop);
@@ -43,6 +49,13 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    private void UseTheme(string theme) => RequestedThemeVariant = theme switch
+    {
+        "Light" => ThemeVariant.Light,
+        "Dark" => ThemeVariant.Dark,
+        _ => ThemeVariant.Default,
+    };
 
     private static void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -56,6 +69,7 @@ public partial class App : Application
             };
             new ReminderWindow(reminder).Show();
         };
+        main.NoticesRequested += notices => new NoticesWindow(notices).Show();
         if (OperatingSystem.IsWindows()) AcceptDrops(main, window);
         main.ChangelogRequested += popup => new ChangelogWindow(popup).Show();
 

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FileVault.Core;
+using Page = FileVault.ViewModels.Page;
 using FileVault.ViewModels;
 using FileVault.Views;
 using FileVault.Windows;
@@ -31,7 +32,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
         {
             var engine = new VaultEngine(_vault.Paths, _vault.Probe, new ApiClient(new HttpClient(), new MemoryTokenStore()),
                 null, _vault.Opener, _ => [], TestVault.Fast, TimeProvider.System);
-            var main = new MainViewModel(engine);
+            var main = new MainViewModel(engine) { RefreshEvery = TimeSpan.FromSeconds(3) };
             var window = new MainWindow { DataContext = main };
             FilingWindow? popup = null;
             ChangelogWindow? changelog = null;
@@ -68,14 +69,17 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             Press(popup, Key.Down);
             Press(popup, Key.Enter);
             await TestVault.Until(() => ask.Type?.Code == "Reply", "the type");
+            Assert.False(ask.FileCommand.CanExecute(null));
+            ask.IsNoCase = true;
             ask.Subject = "PRA Notice";
+            Assert.True(ask.FileCommand.CanExecute(null));
             Save(popup, "2-popup");
             var first = popup;
             ask.FileCommand.Execute(null);
             await TestVault.Until(() => popup != first, "the next popup");
             popup.Close(); // Means Later.
             await TestVault.Until(() => main.Queue is [{ State: "Filed" }] && main.Unfiled.Count == 1, "one filed and one waiting");
-            main.Tab = 1;
+            main.GoCommand.Execute(Page.Filing);
             await Task.Delay(300);
             Save(window, "3-filing");
 
@@ -98,12 +102,13 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await TestVault.Until(() => files.Versions.Count == 2 && files.Versions[0].Changelog.StartsWith("Corrected"), "the history");
             files.SelectedVersion = files.Versions[1];
             files.AskRestoreCommand.Execute(null);
-            window.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 2;
+            main.GoCommand.Execute(Page.Files);
             await Task.Delay(300);
             Save(window, "3b-restore");
             await files.RestoreCommand.ExecuteAsync(null);
             Assert.Null(files.Error);
             Assert.Equal("100", File.ReadAllText(filed));
+            await TestVault.Until(() => files.HasVersion, "the restored version");
             await files.EditFromCommand.ExecuteAsync(null);
             await TestVault.Until(() => files.Drafts.Count == 1, "the draft");
             Save(window, "3c-draft");
@@ -123,18 +128,39 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             reminder.Show();
             Save(reminder, "3d-reminder");
             ((ReminderViewModel)reminder.DataContext!).ShowCommand.Execute(null);
-            Assert.Equal(1, main.Tab);
+            Assert.Equal(Page.Filing, main.Page);
             main.DismissCommand.Execute(main.Unfiled[0].Path);
             await TestVault.Until(() => main.Unfiled.Count == 0, "the dismissed file to go");
             await files.DiscardDraftCommand.ExecuteAsync(files.Drafts[0].Key);
 
-            var tabs = window.GetVisualDescendants().OfType<TabControl>().Single();
-            foreach (var (index, name) in new[] { (0, "0-home"), (3, "4-activity"), (4, "5-departments"), (5, "6-settings") })
+            await WorkThroughACaseAsync();
+            await ManagePeopleAsync();
+            files.Selected = files.Files.Single(f => f.Name.Contains("PRA-Notice"));
+            await TestVault.Until(() => files.Versions.Count > 0, "its versions");
+            await files.ToggleFinalCommand.ExecuteAsync(null);
+            Assert.True(files.Selected!.IsFinal);
+            await files.StartDueCommand.ExecuteAsync(null);
+            (files.DueTitle, files.DueOn) = ("Annual return", DateTime.Today.AddDays(40));
+            await files.SaveDueCommand.ExecuteAsync(null);
+            Assert.Null(files.Error);
+
+            // Every page, light and dark.
+            foreach (var theme in new[] { 1, 2 })
             {
-                tabs.SelectedIndex = index;
-                await Task.Delay(300);
-                Save(window, name);
+                main.ThemeIndex = theme;
+                Application.Current!.RequestedThemeVariant = theme == 2 ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+                foreach (var page in Enum.GetValues<Page>())
+                {
+                    main.GoCommand.Execute(page);
+                    await Task.Delay(400);
+                    Save(window, $"{(theme == 2 ? "dark" : "light")}-{page}");
+                }
             }
+            main.GoCommand.Execute(Page.People);
+            window.GetVisualDescendants().OfType<TabControl>().First(t => t.IsEffectivelyVisible).SelectedIndex = 1;
+            await Task.Delay(400);
+            Save(window, "dark-Roles");
+            Assert.Equal("Dark", engine.Settings.Theme);
 
             await main.Departments!.AddDepartmentCommand.ExecuteAsync(null);
             Assert.NotNull(main.Departments.Error);
@@ -149,6 +175,123 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             window.Close();
             await engine.DisposeAsync();
             return true;
+
+            // File a notice, a reply and a proof through the popup, add an annex, submit, and make the folder.
+            async Task WorkThroughACaseAsync()
+            {
+                var cases = main.Cases!;
+                NoticesWindow? notices = null;
+                main.NoticesRequested += ask => (notices = new NoticesWindow(ask)).Show();
+                main.GoCommand.Execute(Page.Cases);
+                var notice = await AskAsync("PRA letter.pdf", "Notice");
+                Assert.True(notice.AsksForCase);
+                notice.Subject = "Letter";
+                Assert.False(notice.FileCommand.CanExecute(null)); // New or existing case must be answered.
+                notice.IsNewCase = true;
+                (notice.CaseTitle, notice.CaseCode, notice.Authority, notice.TaxPeriod) = ("Sales tax, November 2026", "PRA Nov26", "PRA", "Nov 2026");
+                Assert.False(notice.FileCommand.CanExecute(null)); // The due date is never worked out.
+                (notice.NoticeNo, notice.DueOn, notice.Subject) = ("PRA/4411", DateTime.Today.AddDays(6), "");
+                Save(popup!, "7-popup-notice");
+                notice.FileCommand.Execute(null);
+                await FiledAsync("PRA letter.pdf");
+                await cases.LoadAsync();
+                cases.Selected = Assert.Single(cases.Cases);
+                await TestVault.Until(() => cases.HasDetails && cases.Rounds.Count == 1, "the case");
+                Assert.Equal("Reply due", cases.Details!.Info.Status);
+
+                foreach (var (name, type) in new[] { ("Answer.docx", "Reply"), ("Bills.xlsx", "Working") })
+                {
+                    var next = await AskAsync(name, type);
+                    await TestVault.Until(() => next.Case is not null, "the case on the screen to be suggested");
+                    Assert.Equal("Round 1", next.Round!.Name);
+                    if (type == "Reply") Save(popup!, "7a-popup-reply");
+                    next.FileCommand.Execute(null);
+                    await FiledAsync(name);
+                }
+                await cases.LoadAsync();
+                var round = cases.Rounds[0];
+                Assert.Equal(["Notice", "Reply", "Working"], round.Files.Select(f => f.Label));
+                cases.AddAnnexesCommand.Execute(round.Files[1]);
+                await TestVault.Until(() => cases.Picks.Count > 2, "the vault files");
+                foreach (var pick in cases.Picks.Where(p => p.Name.Contains("Working") || p.Name.Contains("PRA-Notice"))) pick.IsPicked = true;
+                Save(window, "7b-annexes");
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                var annexes = cases.Rounds[0].Files[1].Annexes;
+                Assert.Equal(["A", "B"], annexes.Select(a => a.Info.Letter));
+                await cases.AnnexDownCommand.ExecuteAsync(annexes[0]);
+                Assert.Equal(annexes[0].Info.Id, cases.Rounds[0].Files[1].Annexes[1].Info.Id);
+
+                await TestVault.Until(() => cases.DueDates.Count == 1, "the due date");
+                await TestVault.Until(() => notices is not null, "the reminder 7 days before", 70);
+                Save(notices!, "7c-reminder");
+                notices!.Close();
+
+                cases.ExtendCommand.Execute(cases.CaseDueDates[0]);
+                (cases.Date, cases.Reason) = (DateTime.Today.AddDays(12), "Extension granted");
+                await cases.SaveExtendCommand.ExecuteAsync(null);
+                Assert.Contains("Extension granted", cases.CaseDueDates[0].Extended);
+
+                cases.StartSubmitCommand.Execute(cases.Rounds[0]);
+                Assert.True(cases.LacksProof);
+                await cases.SaveSubmitCommand.ExecuteAsync(null);
+                Assert.Contains("no proof", cases.Error);
+                Assert.True(cases.HasForm);
+                cases.SubmitWithoutProof = true;
+                Save(window, "7d-submit");
+                await cases.SaveSubmitCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal("Waiting for authority", cases.Details!.Info.Status);
+                Assert.False(cases.Rounds[0].CanAdd);
+
+                await cases.MakeFolderCommand.ExecuteAsync(cases.Rounds[0]);
+                Assert.Null(cases.Error);
+                var folder = Path.Combine(_vault.Paths.Submissions, "PRA-Nov26-R1");
+                Assert.Equal(["00_Reply.docx", "01_Annex-A.xlsx", "02_Annex-B.xlsx"], Directory.GetFiles(folder).Select(Path.GetFileName).Order());
+                Assert.StartsWith(folder, _vault.Opener.Folders[^1]);
+
+                // A further reply starts as a copy and is asked about like any other file.
+                var before = popup;
+                await cases.CopyReplyCommand.ExecuteAsync(cases.Rounds[0].Files[1]);
+                await TestVault.Until(() => popup != before, "the popup for the copy");
+                Assert.Contains("further reply", ((FilingViewModel)popup!.DataContext!).FileName);
+                popup.Close();
+            }
+
+            async Task<FilingViewModel> AskAsync(string name, string type)
+            {
+                var before = popup;
+                _vault.Download(name, name);
+                await TestVault.Until(() => popup != before && popup!.DataContext is FilingViewModel f && f.FileName == name, $"the popup for {name}");
+                var ask = (FilingViewModel)popup!.DataContext!;
+                ask.Department = ask.Departments.Single(d => d.Code == "TAX");
+                ask.Type = ask.Types.Single(t => t.Code == type);
+                return ask;
+            }
+
+            Task FiledAsync(string name) => TestVault.Until(() => main.Queue.Any(q => q.Name == name && q.IsFiled), $"{name} to be filed");
+
+            async Task ManagePeopleAsync()
+            {
+                var people = main.People!;
+                await people.LoadAsync();
+                people.RoleName = "Reader";
+                await people.SaveRoleCommand.ExecuteAsync(null);
+                Assert.Null(people.Error);
+                (people.Name, people.Email, people.Password) = ("Sana", "sana@test.local", "temporary1");
+                await people.SaveUserCommand.ExecuteAsync(null);
+                Assert.Equal("Choose a role.", people.Error);
+                people.Role = people.Roles.Single(r => r.Info.Name == "Reader");
+                await people.SaveUserCommand.ExecuteAsync(null);
+                Assert.Null(people.Error);
+                people.SelectedUser = people.Users.Single(u => u.Info.Name == "Sana");
+                Assert.False(people.IsNewUser);
+                people.SelectedRole = people.Roles.Single(r => r.Info.Name == "Staff");
+                Assert.Equal(5, people.RolePermissions.Count(p => p.IsOn));
+                people.SelectedRole = people.Roles.Single(r => r.Info.IsAdmin);
+                Assert.False(people.CanChangeRole);
+                people.SelectedRole = people.Roles.Single(r => r.Info.Name == "Staff");
+            }
         }, CancellationToken.None);
     }
 

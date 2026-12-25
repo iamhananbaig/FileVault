@@ -5,7 +5,7 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 ## Current scope
 
-**Phases 1 (trial), 2 (filing), 3 (versions) and 4 (daily use) are built. Phase 5 (cases) is in progress.**
+**Phases 1 (trial), 2 (filing), 3 (versions), 4 (daily use) and 5 (cases) are built, with users and roles.**
 Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker and MySQL tests (to be done on Linux). Both must pass before any real use.
 Do not build phase 7 (hearings and appeals) until the pilot, phase 6, has been done.
 
@@ -26,7 +26,9 @@ These rules are about the app and its tests. Source code and build output stay i
 - C# on .NET 10, Avalonia 12, with nullable reference types on.
 - MVVM with CommunityToolkit.Mvvm. Views hold layout and bindings only. View models hold screen state and never reference Avalonia controls. File and Excel work belongs in services.
 - Keep compiled bindings: set `x:DataType` on every view.
+- Colours come only from `Styles/Look.axaml`, once for light and once for dark, through `DynamicResource`. Each page is its own view in `Views/`.
 - API in `api/`: Laravel 13 on PHP 8.4, MySQL in real use, SQLite in tests. Follow the patterns of the user's `pharmacy_soft` project.
+- Roles: `App\Models\Role::PERMISSIONS` lists every permission. Saving versions needs none, because refusing it could lose work. Nobody can hand out a permission they lack.
 - Sign-in: 15-minute JWT plus a rotating refresh token. The user and device are checked on every request, so disabling either works at once.
 - Lock the parent row before any plain read in a transaction that gives out names or numbers.
 - Docker: `docker-compose.yml`, `web/` (nginx) and `deploy/DEPLOY.md`.

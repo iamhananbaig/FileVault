@@ -4,6 +4,7 @@ namespace Tests;
 
 use App\Models\Department;
 use App\Models\DocumentType;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -28,7 +29,7 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->admin = $this->makeUser('admin@test.local', User::ADMIN);
+        $this->admin = $this->makeUser('admin@test.local', 'Admin');
         $this->reply = Department::create(['code' => 'TAX', 'name' => 'Tax'])->types()->create(['code' => 'Reply', 'name' => 'Reply']);
         $this->token = $this->login('admin@test.local')->json('access_token');
     }
@@ -41,9 +42,9 @@ abstract class TestCase extends BaseTestCase
         return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
     }
 
-    protected function makeUser(string $email, string $role = User::STAFF): User
+    protected function makeUser(string $email, string $role = 'Staff'): User
     {
-        return User::create(['name' => 'Test', 'email' => $email, 'password' => 'password12', 'role' => $role, 'password_changed_at' => now()]);
+        return User::create(['name' => 'Test', 'email' => $email, 'password' => 'password12', 'role_id' => Role::where('name', $role)->value('id'), 'password_changed_at' => now()]);
     }
 
     protected function login(string $email, string $device = self::PC1, string $password = 'password12'): TestResponse

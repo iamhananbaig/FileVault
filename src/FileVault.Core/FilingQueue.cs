@@ -14,6 +14,7 @@ public sealed record FilingItem(
     public bool MainStarted { get; init; }
 
     public string? Message { get; init; }
+    public CaseLink? Case { get; init; }
 }
 
 /// <summary>Copies files to the vault in the background, one at a time (F4, F7, P1 to P4).</summary>
@@ -33,10 +34,10 @@ public sealed class FilingQueue(
     public int Unfinished => _records.All.Count(i => i.State is FilingState.Waiting or FilingState.Copying);
 
     /// <summary>Only writes a short record, so the popup can close at once, however slow the share is.</summary>
-    public void Add(string original, long documentTypeId, DateOnly date, string subject)
+    public void Add(string original, long documentTypeId, DateOnly date, string subject, CaseLink? link = null)
     {
         var stamp = FileStamp.Read(original) ?? throw new FileNotFoundException("The file is no longer there.", original);
-        Save(new FilingItem(Guid.NewGuid(), original, stamp, documentTypeId, date, subject, time.GetUtcNow()));
+        Save(new FilingItem(Guid.NewGuid(), original, stamp, documentTypeId, date, subject, time.GetUtcNow()) { Case = link });
         _wake.Release();
     }
 
@@ -117,7 +118,7 @@ public sealed class FilingQueue(
             Save(item = item with
             {
                 Reserved = await registry.ReserveFileAsync(new FilingRequest(item.Id, item.DocumentTypeId, item.DocDate,
-                    item.Subject, Path.GetExtension(item.Original).TrimStart('.').ToLowerInvariant()), cancel),
+                    item.Subject, Path.GetExtension(item.Original).TrimStart('.').ToLowerInvariant(), item.Case), cancel),
             });
 
         await StoreCopyAsync(paths.FromRelative(item.Reserved!.Version.RelativePath));

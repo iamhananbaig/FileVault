@@ -9,7 +9,7 @@ public sealed class VaultPaths
     public const string HistoryName = "_History";
     public const string TrialName = "_Trial";
 
-    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup", "_Drafts"];
+    private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup", "_Drafts", "_Submissions"];
     private static readonly string[] DocumentExtensions = [".xlsx", ".xlsm", ".xls", ".docx", ".pdf"];
 
     public VaultPaths(string root) => Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
@@ -19,6 +19,9 @@ public sealed class VaultPaths
     /// <summary>Filed documents. Paths from Laravel are relative to this folder.</summary>
     public string Vault => Path.Combine(Root, "Vault");
     public string Backups => Path.Combine(Vault, "_Backup", "Laravel");
+
+    /// <summary>Copies ready to upload or print. Nothing here is a filed document.</summary>
+    public string Submissions => Path.Combine(Vault, "_Submissions");
 
     /// <summary>Stands in for this PC's own folders, so the real Downloads and Desktop are not touched yet.</summary>
     public string TestPc => Path.Combine(Root, "_TestPC");

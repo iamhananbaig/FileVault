@@ -9,15 +9,14 @@ On 2026-12-25 the user went to sleep and said: keep working, don't wait for inpu
 - Phase 1 `197aceb`, phase 2 `809e8a9`, phase 3 `c3109fb`. 
 - Phase 4, daily use: committed after phase 3. Every test passed. Outlook drag was tested with stand-in data only, never with real Outlook.
 
+- Phase 5, cases, with roles and permissions, and the new screens with light and dark mode. The UI UX and superpowers skills are installed.
+- MySQL 8.0 on this PC: databases `filevault` and `filevault_test`, settings in `api/.env` (git-ignored). Every API test passed on it.
+
 ## Next
 
-1. Phase 5 API (cases, rounds, annexes, due dates, reminders, Final alerts): written in `api/`, tests in `api/tests/Feature/CaseTest.php`.
-2. Phase 5 app side: cases screen, case fields in the filing popup, reminders and alerts, submission folder, search by case.
-3. Users, roles and permissions module (API and screen). Asked for on 2026-12-25.
-4. Redesign the app screens to be user friendly, with light and dark mode, following a UI UX skill. Install the UI UX skill and the superpowers skill first.
-5. MySQL is now installed on this PC. Make the database, fill in `api/.env` (never commit it), run the API locally, run the API tests on MySQL, and sign in with the real app.
-6. Keep using `D:\samba` for now. Network share tests come later, with the user.
-7. Set Status to DONE and write a summary for the user.
+1. Check on MySQL that simultaneous filings never get the same name or number.
+2. Run the API on this PC and sign in with the real app.
+3. Set Status to DONE and write a summary for the user.
 
 Commit each phase to `master` once every test passes.
 

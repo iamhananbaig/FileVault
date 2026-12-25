@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+             x:Class="FileVault.Views.FilingView" x:DataType="vm:MainViewModel" x:Name="Root">
+    <Grid RowDefinitions="*,20,*">
+        <Border Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Waiting for you" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Nothing is waiting in Downloads or Desktop." IsVisible="{Binding !Unfiled.Count}" />
+                    <ScrollViewer>
+                        <ItemsControl Classes="rows" ItemsSource="{Binding Unfiled}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:UnfiledRow">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel><TextBlock Classes="cut" Text="{Binding Name}" /><TextBlock Classes="quiet" Text="{Binding Folder}" /></StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                            <Button Content="Dismiss" ToolTip.Tip="Leave the file where it is and stop reminding" CommandParameter="{Binding Path}" Command="{Binding #Root.((vm:MainViewModel)DataContext).DismissCommand}" />
+                                            <Button Classes="accent" Content="File…" CommandParameter="{Binding Path}" Command="{Binding #Root.((vm:MainViewModel)DataContext).FileNowCommand}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Panel>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="2" Classes="card list">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Filed and in progress" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Files you file will show here." IsVisible="{Binding !Queue.Count}" />
+                    <ScrollViewer>
+                        <ItemsControl Classes="rows" ItemsSource="{Binding Queue}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:QueueRow">
+                                    <Grid ColumnDefinitions="90,*,Auto">
+                                        <Border Classes="badge" Classes.good="{Binding IsFiled}" Classes.danger="{Binding IsFailed}"><TextBlock Text="{Binding State}" /></Border>
+                                        <StackPanel Grid.Column="1"><TextBlock Classes="cut" Text="{Binding Name}" /><TextBlock Classes="quiet wrap" Text="{Binding Detail}" /></StackPanel>
+                                        <Button Grid.Column="2" Content="Try again" IsVisible="{Binding CanRetry}" CommandParameter="{Binding Id}" Command="{Binding #Root.((vm:MainViewModel)DataContext).RetryCommand}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Panel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

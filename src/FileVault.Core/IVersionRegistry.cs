@@ -4,7 +4,7 @@ public sealed record RemoteFile(long Id, int LatestNumber, string LatestSha256);
 
 public sealed record ReservedVersion(long Id, int Number, string RelativePath);
 
-public sealed record FilingRequest(Guid RequestKey, long DocumentTypeId, DateOnly DocDate, string Subject, string Extension);
+public sealed record FilingRequest(Guid RequestKey, long DocumentTypeId, DateOnly DocDate, string Subject, string Extension, CaseLink? Case = null);
 
 public sealed record ReservedFile(string RelativePath, ReservedVersion Version);
 
@@ -21,8 +21,8 @@ public interface IVersionRegistry
     /// <summary>Returns null when the file was never filed.</summary>
     Task<RemoteFile?> FindAsync(string relativePath, CancellationToken cancel);
 
-    /// <summary>Asking again after the same number, or for the same draft, returns the same reservation.</summary>
-    Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, CancellationToken cancel);
+    /// <summary>Asking again after the same number, or for the same draft, returns the same reservation. EditedHere is false when who made the change is not known.</summary>
+    Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, bool editedHere, CancellationToken cancel);
 
     Task<ReservedVersion> ReserveRestoreAsync(long fileId, Guid key, int from, CancellationToken cancel);
 

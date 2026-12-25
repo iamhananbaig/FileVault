@@ -19,17 +19,17 @@ public sealed class Versioner(
     /// <summary>Called after each copy, before it is checked. Tests use it to change files mid-copy.</summary>
     internal Action<string>? AfterCopy { get; set; }
 
-    public async Task<VersionResult> StoreAsync(string workbook, CancellationToken cancel)
+    public async Task<VersionResult> StoreAsync(string workbook, CancellationToken cancel, bool editedHere = false)
     {
         for (var attempt = 1; attempt <= Attempts; attempt++)
         {
             if (attempt > 1) await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), time, cancel);
-            if (await TryStoreAsync(workbook, cancel) is { } result) return result;
+            if (await TryStoreAsync(workbook, editedHere, cancel) is { } result) return result;
         }
         throw new IOException($"The file kept changing, or the copy did not match, {Attempts} times in a row.");
     }
 
-    private async Task<VersionResult?> TryStoreAsync(string workbook, CancellationToken cancel)
+    private async Task<VersionResult?> TryStoreAsync(string workbook, bool editedHere, CancellationToken cancel)
     {
         var stamp = FileStamp.Read(workbook) ?? throw new FileNotFoundException("The file is no longer there.", workbook);
         var latest = journal.Latest(workbook);
@@ -46,7 +46,7 @@ public sealed class Versioner(
             return new VersionResult(VersionOutcome.NotFiled, 0, stamp);
         if (await IsVersionAsync(remote.LatestNumber, remote.LatestSha256)) return Unchanged(remote.LatestNumber);
 
-        var reserved = await registry.ReserveVersionAsync(remote.Id, remote.LatestNumber, hash, null, cancel);
+        var reserved = await registry.ReserveVersionAsync(remote.Id, remote.LatestNumber, hash, null, editedHere, cancel);
         var final = paths.FromRelative(reserved.RelativePath);
         if (File.Exists(final))
         {

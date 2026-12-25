@@ -8,11 +8,11 @@
         WindowStartupLocation="CenterScreen"
         Title="New version stored">
     <StackPanel Margin="20" Spacing="8">
-        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Classes="heading wrap" Text="{Binding FileName}" />
         <TextBlock Text="{Binding Question}" Margin="0,8,0,0" />
         <TextBox x:Name="ChangelogBox" Text="{Binding Text}" MaxLength="1000" TextWrapping="Wrap" PlaceholderText="For example, corrected input tax for November"
                  AutomationProperties.Name="{Binding Question}" />
-        <TextBlock Text="{Binding Error}" Foreground="#D13438" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Error}" Classes="error" />
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
             <Button Content="Skip for now" Command="{Binding SkipCommand}" />
             <Button Classes="accent" Content="Save" IsDefault="True" Command="{Binding SaveCommand}" />

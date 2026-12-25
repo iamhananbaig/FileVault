@@ -25,9 +25,10 @@ public sealed class ApiException(int status, string message, string? code = null
     public bool IsTemporary => Status is 0 or 401 or 403 or 408 or 409 or 429 or >= 500;
 }
 
-public sealed record UserInfo(long Id, string Name, string Email, string Role, bool MustChangePassword)
+public sealed record UserInfo(long Id, string Name, string Email, long RoleId, string Role, bool IsAdmin, bool IsActive, bool MustChangePassword,
+    IReadOnlyList<string> Permissions, DateTimeOffset? LastLoginAt)
 {
-    public bool IsAdmin => Role == "admin";
+    public bool Can(string permission) => Permissions.Contains(permission);
 }
 
 public sealed record DocumentTypeInfo(long Id, long DepartmentId, string Code, string Name, bool IsActive);
@@ -42,7 +43,7 @@ public sealed record SettingsInfo(long? BackupDeviceId, string BackupTime, DateT
 public sealed record FileQuery(string? Search = null, string? List = null, bool MissingOnly = false, long? DepartmentId = null,
     long? TypeId = null, DateOnly? From = null, DateOnly? To = null);
 
-public sealed record FileInfoRow(long Id, string RelativePath, string Subject, string Status, int CurrentVersion, bool IsFavourite, IReadOnlyList<string> OpenBy);
+public sealed record FileInfoRow(long Id, string RelativePath, string Subject, string Status, int CurrentVersion, bool IsFavourite, IReadOnlyList<string> OpenBy, int? FinalVersion = null);
 
 public sealed record BackupInfo(long Id, string FileName, string Sha256, long Size, string Status);
 
@@ -193,13 +194,13 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         return versions!.FirstOrDefault() is { } latest ? new RemoteFile(file.Id, latest.VersionNo, latest.Sha256!) : null;
     }
 
-    public async Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, CancellationToken cancel)
+    public async Task<ReservedVersion> ReserveVersionAsync(long fileId, int after, string sha256, long? draftId, bool editedHere, CancellationToken cancel)
     {
         // Built from who is asking and for what, so a retry gets the same number even after a restart.
         var what = draftId is null ? $"after {after}" : $"draft {draftId}";
         var seed = SHA256.HashData(Encoding.UTF8.GetBytes($"{_device}|{User?.Id}|{fileId}|{what}"));
         return Reserved((await SendAsync<VersionReply>(HttpMethod.Post, $"files/{fileId}/versions",
-            new { request_key = new Guid(seed.AsSpan(0, 16)), sha256, draft_id = draftId }, cancel))!);
+            new { request_key = new Guid(seed.AsSpan(0, 16)), sha256, draft_id = draftId, edited_here = editedHere }, cancel))!);
     }
 
     public async Task<ReservedVersion> ReserveRestoreAsync(long fileId, Guid key, int from, CancellationToken cancel) =>
@@ -232,6 +233,91 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
 
     public Task SetFavouriteAsync(long fileId, bool favourite, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Put, $"files/{fileId}/favourite", new { favourite }, cancel);
+
+    public Task SetFinalAsync(long fileId, bool final, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Put, $"files/{fileId}/final", new { final }, cancel);
+
+    public async Task<IReadOnlyList<CaseInfo>> CasesAsync(string? search, bool openOnly, CancellationToken cancel) =>
+        (await SendAsync<List<CaseInfo>>(HttpMethod.Get, $"cases?open={(openOnly ? 1 : 0)}&search={Uri.EscapeDataString(search ?? "")}", null, cancel))!;
+
+    public async Task<CaseDetails> CaseAsync(long id, CancellationToken cancel) => (await SendAsync<CaseDetails>(HttpMethod.Get, $"cases/{id}", null, cancel))!;
+
+    private sealed record IdReply(long Id);
+
+    public async Task<long> AddCaseAsync(NewCase details, CancellationToken cancel) => (await SendAsync<IdReply>(HttpMethod.Post, "cases", details, cancel))!.Id;
+
+    public Task CloseCaseAsync(long id, bool closed, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"cases/{id}", new { closed }, cancel);
+
+    public Task AddCaseFilesAsync(long caseId, long? roundId, string label, IReadOnlyList<long> files, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/files", new { round_id = roundId, label, file_ids = files }, cancel);
+
+    public Task MoveCaseFileAsync(long linkId, long? roundId, string label, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"case-files/{linkId}", new Dictionary<string, object?> { ["round_id"] = roundId, ["label"] = label }, cancel);
+
+    public Task RemoveCaseFileAsync(long linkId, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"case-files/{linkId}", null, cancel);
+
+    public Task AddAnnexesAsync(long roundId, long parentFileId, IReadOnlyList<long> files, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"rounds/{roundId}/annexes", new { parent_file_id = parentFileId, file_ids = files }, cancel);
+
+    public Task OrderAnnexesAsync(long roundId, long parentFileId, IReadOnlyList<long> order, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Put, $"rounds/{roundId}/annexes", new { parent_file_id = parentFileId, order }, cancel);
+
+    public Task RenameAnnexAsync(long id, string title, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"annexes/{id}", new { title }, cancel);
+
+    public Task RemoveAnnexAsync(long id, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"annexes/{id}", null, cancel);
+
+    public Task SubmitRoundAsync(long roundId, DateOnly submittedOn, long replyFileId, bool withoutProof, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"rounds/{roundId}/submit", new { submitted_on = submittedOn, reply_file_id = replyFileId, without_proof = withoutProof }, cancel);
+
+    public async Task<IReadOnlyList<SubmissionPart>> SubmissionAsync(long roundId, long replyFileId, CancellationToken cancel) =>
+        (await SendAsync<List<SubmissionPart>>(HttpMethod.Get, $"rounds/{roundId}/submission?reply_file_id={replyFileId}", null, cancel))!;
+
+    public async Task<IReadOnlyList<DueDateInfo>> DueDatesAsync(CancellationToken cancel) => (await SendAsync<List<DueDateInfo>>(HttpMethod.Get, "due-dates", null, cancel))!;
+
+    public Task AddDueDateAsync(long? caseId, long? fileId, string title, DateOnly dueOn, long assignedTo, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, "due-dates", new { case_id = caseId, file_id = fileId, title, due_on = dueOn, assigned_to = assignedTo }, cancel);
+
+    public Task ExtendDueDateAsync(long id, DateOnly dueOn, string reason, long? letterFileId, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"due-dates/{id}", new { due_on = dueOn, change_reason = reason, extension_file_id = letterFileId }, cancel);
+
+    public Task FinishDueDateAsync(long id, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"due-dates/{id}", new { done = true }, cancel);
+
+    public async Task<Notices> NoticesAsync(CancellationToken cancel) => (await SendAsync<Notices>(HttpMethod.Get, "notices", null, cancel))!;
+
+    public Task NoticesSeenAsync(Notices seen, CancellationToken cancel) => SendAsync<object>(HttpMethod.Post, "notices/seen", new
+    {
+        reminders = seen.Reminders.Select(r => new { due_date_id = r.DueDate.Id, scheduled_for = r.ScheduledFor }).ToList(),
+        alerts = seen.Alerts.Select(a => a.Id).ToList(),
+    }, cancel);
+
+    public async Task<IReadOnlyList<PersonInfo>> PeopleAsync(CancellationToken cancel) => (await SendAsync<List<PersonInfo>>(HttpMethod.Get, "people", null, cancel))!;
+
+    public async Task<IReadOnlyList<UserInfo>> UsersAsync(CancellationToken cancel) => (await SendAsync<List<UserInfo>>(HttpMethod.Get, "users", null, cancel))!;
+
+    public Task AddUserAsync(string name, string email, long roleId, string password, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, "users", new { name, email, role_id = roleId, password }, cancel);
+
+    /// <summary>A null password leaves it as it is. A new one is temporary: the user must set their own.</summary>
+    public Task UpdateUserAsync(long id, string name, long roleId, bool isActive, string? password, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"users/{id}", new { name, role_id = roleId, is_active = isActive, password }, cancel);
+
+    public async Task<RolesInfo> RolesAsync(CancellationToken cancel) => (await SendAsync<RolesInfo>(HttpMethod.Get, "roles", null, cancel))!;
+
+    public Task SaveRoleAsync(long? id, string name, IReadOnlyList<string> permissions, CancellationToken cancel) =>
+        SendAsync<object>(id is null ? HttpMethod.Post : HttpMethod.Patch, id is null ? "roles" : $"roles/{id}", new { name, permissions }, cancel);
+
+    public Task DeleteRoleAsync(long id, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"roles/{id}", null, cancel);
+
+    /// <summary>Picks up a changed role or name without signing in again.</summary>
+    public async Task RefreshUserAsync(CancellationToken cancel)
+    {
+        var user = await SendAsync<UserInfo>(HttpMethod.Get, "auth/me", null, cancel);
+        if (User is null || user is null) return;
+        var changed = user.RoleId != User.RoleId || user.Name != User.Name || !user.Permissions.SequenceEqual(User.Permissions);
+        User = user;
+        if (changed) Changed?.Invoke();
+    }
 
     public async Task<IReadOnlyList<VersionInfo>> VersionsAsync(long fileId, CancellationToken cancel) =>
         (await SendAsync<List<VersionInfo>>(HttpMethod.Get, $"files/{fileId}/versions", null, cancel))!;

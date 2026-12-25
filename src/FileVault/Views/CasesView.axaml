@@ -1,0 +1,204 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core" xmlns:v="using:FileVault.Views"
+             x:Class="FileVault.Views.CasesView" x:DataType="vm:CasesViewModel" x:Name="Root">
+    <Grid ColumnDefinitions="320,20,*">
+        <Border Classes="card list">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="12">
+                    <TextBox Text="{Binding Search}" PlaceholderText="Title, code, authority, period, reference" AutomationProperties.Name="Search cases" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <CheckBox Content="Open cases only" IsChecked="{Binding OpenOnly}" />
+                        <Button Grid.Column="1" Content="New case…" IsVisible="{Binding CanManage}" Command="{Binding StartNewCaseCommand}" />
+                    </Grid>
+                </StackPanel>
+                <Panel>
+                    <TextBlock Classes="empty" Text="No cases here yet. File a notice to start one, or press New case." IsVisible="{Binding !Cases.Count}" />
+                    <ListBox ItemsSource="{Binding Cases}" SelectedItem="{Binding Selected}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CaseRow">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="strong cut" Text="{Binding Info.Title}" />
+                                    <TextBlock Classes="quiet cut" Text="{Binding Details}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Border Classes="badge"><TextBlock Text="{Binding Info.Status}" /></Border>
+                                        <Border Classes="badge" Classes.danger="{Binding Due.IsLate, FallbackValue=False}" Classes.warn="{Binding Due.IsSoon, FallbackValue=False}" IsVisible="{Binding Due, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Text="{Binding Due.Text}" /></Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Panel>
+            </DockPanel>
+        </Border>
+
+        <DockPanel Grid.Column="2">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+                <Border Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+                <Border Classes="notice good" IsVisible="{Binding Done, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Done}" /></Border>
+
+                <Border Classes="card" IsVisible="{Binding HasForm}">
+                    <StackPanel Spacing="12" IsEnabled="{Binding !IsBusy}">
+                        <TextBlock Classes="heading wrap" Text="{Binding FormTitle}" />
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.NewCase}}">
+                            <Grid ColumnDefinitions="2*,12,*">
+                                <StackPanel><TextBlock Classes="label" Text="Title" /><TextBox Text="{Binding NewTitle}" MaxLength="200" AutomationProperties.Name="Case title" /></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Short code" /><TextBox Text="{Binding NewCode}" MaxLength="30" PlaceholderText="PRA-Nov26" AutomationProperties.Name="Short code" /></StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,12,*,12,*,12,*">
+                                <StackPanel><TextBlock Classes="label" Text="Authority" /><TextBox Text="{Binding NewAuthority}" AutomationProperties.Name="Authority" /></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Tax type" /><TextBox Text="{Binding NewTaxType}" AutomationProperties.Name="Tax type" /></StackPanel>
+                                <StackPanel Grid.Column="4"><TextBlock Classes="label" Text="Tax period" /><TextBox Text="{Binding NewTaxPeriod}" AutomationProperties.Name="Tax period" /></StackPanel>
+                                <StackPanel Grid.Column="6"><TextBlock Classes="label" Text="Reference no." /><TextBox Text="{Binding NewReference}" AutomationProperties.Name="Reference number" /></StackPanel>
+                            </Grid>
+                            <TextBlock Classes="quiet wrap" Text="File names in this case carry the short code, so it cannot be changed later." />
+                            <Button Classes="accent" Content="Add case" Command="{Binding SaveNewCaseCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.AddFiles}}">
+                            <StackPanel IsVisible="{Binding !PicksAreAnnexes}"><TextBlock Classes="label" Text="What are they?" />
+                                <ComboBox MinWidth="220" ItemsSource="{Binding Labels}" SelectedItem="{Binding Label}" AutomationProperties.Name="Label"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LabelChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                            </StackPanel>
+                            <TextBox Text="{Binding PickSearch}" PlaceholderText="Search files already in the vault" AutomationProperties.Name="Search the vault" />
+                            <ScrollViewer MaxHeight="200">
+                                <ItemsControl ItemsSource="{Binding Picks}">
+                                    <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PickRow"><CheckBox IsChecked="{Binding IsPicked}"><StackPanel><TextBlock Text="{Binding Name}" /><TextBlock Classes="quiet" Text="{Binding Folder}" /></StackPanel></CheckBox></DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <Button Classes="accent" Content="Add ticked files" Command="{Binding SaveFilesCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.Move}}">
+                            <Grid ColumnDefinitions="*,12,*">
+                                <StackPanel><TextBlock Classes="label" Text="Round" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RoundChoices}" SelectedItem="{Binding TargetRound}" AutomationProperties.Name="Round"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:RoundChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Label" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Labels}" SelectedItem="{Binding Label}" AutomationProperties.Name="Label"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LabelChoice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+                            </Grid>
+                            <Button Classes="accent" Content="Save" Command="{Binding SaveMoveCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.Submit}}">
+                            <Grid ColumnDefinitions="180,12,*">
+                                <StackPanel><TextBlock Classes="label" Text="Submitted on" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Submitted on" /></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Reply that was sent" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Replies}" SelectedItem="{Binding Reply}" AutomationProperties.Name="Reply"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:CaseFileRow"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+                            </Grid>
+                            <Border Classes="notice warn" IsVisible="{Binding LacksProof}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="wrap" Text="This round has no proof of submission. You can file the proof first, or go on without it." />
+                                    <CheckBox Content="Submit without proof" IsChecked="{Binding SubmitWithoutProof}" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Classes="quiet wrap" Text="This records the exact version of the reply and every annex, locks the round and stops its reminders. It cannot be undone." />
+                            <Button Classes="accent" Content="Submit and lock round" Command="{Binding SaveSubmitCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.Extend}}">
+                            <Grid ColumnDefinitions="180,12,*">
+                                <StackPanel><TextBlock Classes="label" Text="New due date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="New due date" /></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Reason" /><TextBox Text="{Binding Reason}" MaxLength="500" AutomationProperties.Name="Reason" /></StackPanel>
+                            </Grid>
+                            <StackPanel><TextBlock Classes="label" Text="Extension letter (optional, tick one)" /><TextBox Text="{Binding PickSearch}" PlaceholderText="Search files already in the vault" AutomationProperties.Name="Search for the letter" /></StackPanel>
+                            <ScrollViewer MaxHeight="130">
+                                <ItemsControl ItemsSource="{Binding Picks}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:PickRow"><CheckBox Content="{Binding Name}" IsChecked="{Binding IsPicked}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                            </ScrollViewer>
+                            <Button Classes="accent" Content="Extend" Command="{Binding SaveExtendCommand}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.DueDate}}">
+                            <Grid ColumnDefinitions="*,12,180,12,180">
+                                <StackPanel><TextBlock Classes="label" Text="What is due?" /><TextBox Text="{Binding Reason}" MaxLength="200" PlaceholderText="For example, hearing" AutomationProperties.Name="What is due" /></StackPanel>
+                                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Due date" /></StackPanel>
+                                <StackPanel Grid.Column="4"><TextBlock Classes="label" Text="Responsible" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" AutomationProperties.Name="Responsible"><ComboBox.ItemTemplate><DataTemplate x:DataType="core:PersonInfo"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+                            </Grid>
+                            <Button Classes="accent" Content="Add due date" Command="{Binding SaveDueDateCommand}" />
+                        </StackPanel>
+
+                        <Button Content="Cancel" Command="{Binding CancelCommand}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <Panel>
+                <TextBlock Classes="empty" Text="Choose a case to see its rounds, files and due dates." IsVisible="{Binding !HasDetails}" />
+                <ScrollViewer IsVisible="{Binding HasDetails}">
+                    <StackPanel Spacing="16" Margin="0,0,12,0">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="20" Classes="strong wrap" Text="{Binding Details.Info.Title, FallbackValue=''}" />
+                                <TextBlock Classes="quiet wrap" Text="{Binding Details.Details, FallbackValue=''}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border Classes="badge"><TextBlock Text="{Binding Details.Info.Status, FallbackValue=''}" /></Border>
+                                    <TextBlock Classes="quiet" VerticalAlignment="Center" Text="{Binding Details.Info.OwnerName, StringFormat='Owner: {0}', FallbackValue=''}" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" IsVisible="{Binding CanManage}">
+                                <Button Content="Add due date…" Command="{Binding AddDueDateCommand}" />
+                                <Button Content="Add files…" Command="{Binding AddFilesCommand}" />
+                                <Button Content="{Binding CloseText}" Command="{Binding ToggleClosedCommand}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Classes="card" IsVisible="{Binding !!CaseDueDates.Count}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="heading" Text="Due dates" />
+                                <ItemsControl ItemsSource="{Binding CaseDueDates}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:DueRow">
+                                            <Grid ColumnDefinitions="130,*,Auto" Margin="0,4">
+                                                <Panel>
+                                                    <Border Classes="badge good" IsVisible="{Binding Info.IsDone}"><TextBlock Text="Done" /></Border>
+                                                    <Border Classes="badge" Classes.danger="{Binding Due.IsLate}" Classes.warn="{Binding Due.IsSoon}" IsVisible="{Binding !Info.IsDone}"><TextBlock Text="{Binding Due.Text}" /></Border>
+                                                </Panel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Classes="wrap"><Run Text="{Binding Info.Title, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Due.Day, Mode=OneWay}" /></TextBlock>
+                                                    <TextBlock Classes="quiet" Text="{Binding Info.AssignedName}" />
+                                                    <TextBlock Classes="quiet wrap" Text="{Binding Extended}" IsVisible="{Binding Extended, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanChange}">
+                                                    <Button Content="Extend…" Command="{Binding Owner.ExtendCommand}" CommandParameter="{Binding}" />
+                                                    <Button Content="Mark as done" Command="{Binding Owner.FinishDueCommand}" CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding Rounds}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RoundRow">
+                                    <Border Classes="card">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <StackPanel Spacing="4">
+                                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                                        <TextBlock Classes="heading" Text="{Binding Title}" />
+                                                        <Border Classes="badge" Classes.warn="{Binding IsOpen}" Classes.good="{Binding !IsOpen}"><TextBlock Text="{Binding Status}" /></Border>
+                                                    </StackPanel>
+                                                    <TextBlock Classes="quiet wrap" Text="{Binding Details}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                                                    <Button Content="Add files…" IsVisible="{Binding CanAdd}" Command="{Binding Owner.AddFilesCommand}" CommandParameter="{Binding}" />
+                                                    <Button Content="Submission folder" ToolTip.Tip="Make a folder with copies of the reply and annexes" IsVisible="{Binding HasReply}" Command="{Binding Owner.MakeFolderCommand}" CommandParameter="{Binding}" />
+                                                    <Button Classes="accent" Content="Submit…" IsVisible="{Binding CanSubmit}" Command="{Binding Owner.StartSubmitCommand}" CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding Files}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CaseFileRow"><v:CaseFileItem /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Classes="card" IsVisible="{Binding !!OtherFiles.Count}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="heading" Text="Other files in this case" />
+                                <ItemsControl ItemsSource="{Binding OtherFiles}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CaseFileRow"><v:CaseFileItem /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Panel>
+        </DockPanel>
+    </Grid>
+</UserControl>
