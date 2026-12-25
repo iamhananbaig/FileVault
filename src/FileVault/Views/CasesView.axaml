@@ -179,7 +179,7 @@
                         <StackPanel Spacing="12" IsVisible="{Binding Form, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:CaseForm.NextStep}}">
                             <StackPanel><TextBlock Classes="label" Text="Next step" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Steps}" SelectedItem="{Binding Step}" PlaceholderText="Choose" AutomationProperties.Name="Next step"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Choice"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
                             <StackPanel IsVisible="{Binding AsksStepDate}"><StackPanel><TextBlock Classes="label" Text="Last date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Last date" /></StackPanel></StackPanel>
-                            <TextBlock Classes="quiet wrap" Text="Enter the last date from the order or your adviser. File Vault never works out a legal deadline." />
+                            <TextBlock Classes="quiet wrap" Text="Enter the last date from the order or your adviser. Fincubed Vault never works out a legal deadline." />
                             <Button Classes="accent" Content="Save" Command="{Binding SaveStepCommand}" />
                         </StackPanel>
 
@@ -314,7 +314,7 @@
                                             </StackPanel>
                                             <TextBlock Classes="quiet wrap" Text="{Binding Details}" />
                                             <TextBlock Text="{Binding Step}" IsVisible="{Binding Step, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                            <Border Classes="notice warn" IsVisible="{Binding Info.NeedsNextStep}"><TextBlock Classes="wrap" Text="Choose what happens next: pay, appeal or close. File Vault reminds you daily until you do." /></Border>
+                                            <Border Classes="notice warn" IsVisible="{Binding Info.NeedsNextStep}"><TextBlock Classes="wrap" Text="Choose what happens next: pay, appeal or close. Fincubed Vault reminds you daily until you do." /></Border>
                                             <WrapPanel ItemSpacing="8" LineSpacing="8">
                                                 <Button Classes="accent" Content="Next step…" IsVisible="{Binding CanChoose}" Command="{Binding Owner.ChooseStepCommand}" CommandParameter="{Binding}" />
                                                 <Button Content="Start the appeal…" IsVisible="{Binding CanAppeal}" Command="{Binding Owner.StartAppealCommand}" CommandParameter="{Binding}" />

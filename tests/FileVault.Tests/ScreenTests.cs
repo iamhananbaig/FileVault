@@ -345,7 +345,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
                 cases.StartSubmitPapersCommand.Execute(Latest());
                 await cases.SavePapersCommand.ExecuteAsync(null);
                 Assert.Null(cases.Error);
-                Assert.Equal("Version 1 was submitted", Latest().Files[0].SentText);
+                await TestVault.Until(() => Latest().Files[0].SentText == "Version 1 was submitted", "the submitted version");
                 Assert.False(Latest().CanAdd);
 
                 cases.RecordResultCommand.Execute(Latest());

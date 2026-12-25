@@ -1,4 +1,4 @@
-# File Vault
+# Fincubed Vault
 
 Windows app that names, files and versions the team's Excel workings, board resolutions and tax replies.
 The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to it.

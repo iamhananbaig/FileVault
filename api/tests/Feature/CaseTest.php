@@ -157,7 +157,7 @@ class CaseTest extends TestCase
         $this->change($file, 'edited', ['edited_here' => false]);
         foreach ([$this->token, $staff] as $token) {
             $alerts = $this->as($token)->getJson('/api/v1/notices')->assertJsonCount(1, 'alerts')->json('alerts');
-            $this->assertStringContainsString('outside File Vault', $alerts[0]['message']);
+            $this->assertStringContainsString('outside Fincubed Vault', $alerts[0]['message']);
             $this->as($token)->postJson('/api/v1/notices/seen', ['reminders' => [], 'alerts' => [$alerts[0]['id']]])->assertNoContent();
             $this->as($token)->getJson('/api/v1/notices')->assertJsonCount(0, 'alerts');
         }

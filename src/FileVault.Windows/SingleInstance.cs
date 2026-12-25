@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 
 namespace FileVault.Windows;
 
-/// <summary>Starting File Vault again shows the copy that is already running, which may be hidden in the tray.</summary>
+/// <summary>Starting Fincubed Vault again shows the copy that is already running, which may be hidden in the tray.</summary>
 [SupportedOSPlatform("windows")]
 public sealed class SingleInstance : IDisposable
 {

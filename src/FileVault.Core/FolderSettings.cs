@@ -46,12 +46,12 @@ public sealed record FolderSettings(string Vault, IReadOnlyList<string> Watched)
         if (watched.Count == 0) throw new InvalidDataException("Choose at least one folder to watch.");
         string[] owned = [current.Recovery, current.Queue, current.Opened, current.Trial];
         if (owned.Any(own => Overlap(vault, own)))
-            throw new InvalidDataException("The vault cannot be a folder that File Vault keeps its own records in.");
+            throw new InvalidDataException("The vault cannot be a folder that Fincubed Vault keeps its own records in.");
         foreach (var folder in watched)
         {
             if (Overlap(folder, vault)) throw new InvalidDataException($"{folder} and the vault are inside one another. Choose separate folders.");
             if (owned.Any(own => Overlap(folder, own)))
-                throw new InvalidDataException($"{folder} holds File Vault's own files, so it cannot be watched.");
+                throw new InvalidDataException($"{folder} holds Fincubed Vault's own files, so it cannot be watched.");
         }
         return new FolderSettings(vault, watched);
     }

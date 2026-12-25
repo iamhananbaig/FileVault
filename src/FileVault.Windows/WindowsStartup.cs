@@ -8,7 +8,7 @@ namespace FileVault.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsStartup(string program, string key = @"Software\Microsoft\Windows\CurrentVersion\Run") : IStartup
 {
-    private const string Name = "File Vault";
+    private const string Name = "Fincubed Vault";
 
     private string Command => $"\"{program}\" {IStartup.TrayArgument}";
 

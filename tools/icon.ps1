@@ -1,4 +1,4 @@
-﻿# Draws the File Vault icon: a folder with a vault dial. Writes every size Windows uses into one .ico file.
+﻿# Draws the Fincubed Vault icon: a folder with a vault dial. Writes every size Windows uses into one .ico file.
 param([string]$Out = "$PSScriptRoot\..\src\FileVault\Assets\filevault.ico", [string]$Preview)
 Add-Type -AssemblyName System.Drawing
 function New-Rounded([single]$x,[single]$y,[single]$w,[single]$h,[single]$r){ $p=New-Object Drawing.Drawing2D.GraphicsPath; $d=$r*2

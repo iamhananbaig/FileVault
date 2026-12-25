@@ -148,11 +148,11 @@ public class FolderTests
         Registry.CurrentUser.CreateSubKey(key, true, RegistryOptions.Volatile).Dispose();
         try
         {
-            var startup = new WindowsStartup(@"C:\Program Files\File Vault\FileVault.exe", key);
+            var startup = new WindowsStartup(@"C:\Program Files\Fincubed Vault\FileVault.exe", key);
             Assert.False(startup.IsOn);
             startup.Set(true);
             Assert.True(startup.IsOn);
-            using (var run = Registry.CurrentUser.OpenSubKey(key)!) Assert.Equal("\"C:\\Program Files\\File Vault\\FileVault.exe\" --tray", run.GetValue("File Vault"));
+            using (var run = Registry.CurrentUser.OpenSubKey(key)!) Assert.Equal("\"C:\\Program Files\\Fincubed Vault\\FileVault.exe\" --tray", run.GetValue("Fincubed Vault"));
             startup.Set(false);
             Assert.False(startup.IsOn);
         }

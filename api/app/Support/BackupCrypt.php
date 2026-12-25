@@ -53,7 +53,7 @@ final class BackupCrypt
         $pair = sodium_crypto_box_keypair_from_secretkey_and_publickey($secret, sodium_crypto_box_publickey_from_secretkey($secret));
         $in = self::open($from, 'rb');
         if (fread($in, strlen(self::MAGIC)) !== self::MAGIC) {
-            throw new RuntimeException('This is not a File Vault backup.');
+            throw new RuntimeException('This is not a Fincubed Vault backup.');
         }
         $key = sodium_crypto_box_seal_open((string) fread($in, self::SEALED), $pair);
         if ($key === false) {

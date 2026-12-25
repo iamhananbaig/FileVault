@@ -6,7 +6,7 @@ public sealed class VaultPaths
     /// <summary>Only for development and tests. It stands in for the Samba share and for Downloads and Desktop.</summary>
     public const string TestFolder = @"D:\samba";
 
-    /// <summary>File Vault's own folder: its records, waiting files, Recovery and opened copies. Private to this Windows user.</summary>
+    /// <summary>Fincubed Vault's own folder: its records, waiting files, Recovery and opened copies. Private to this Windows user.</summary>
     public static string OwnFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileVault");
 
     public const string HistoryName = "_History";

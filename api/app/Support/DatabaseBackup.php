@@ -29,7 +29,7 @@ final class DatabaseBackup
 
         // One transaction, so every table is read as it was at the same moment.
         DB::transaction(function () use ($write, $mysql) {
-            $write('-- File Vault database backup · '.now()->format('Y-m-d H:i:s'));
+            $write('-- Fincubed Vault database backup · '.now()->format('Y-m-d H:i:s'));
             if ($mysql) {
                 $write('SET NAMES utf8mb4;');
                 $write('SET FOREIGN_KEY_CHECKS=0;');

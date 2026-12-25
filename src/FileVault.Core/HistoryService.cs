@@ -377,7 +377,7 @@ public sealed class HistoryService(
         var path = paths.FromRelative(version.RelativePath);
         if (!File.Exists(path)) throw new InvalidDataException($"The stored copy of version {version.VersionNo} is missing.");
         if (await FileCopier.HashAsync(path, cancel) != version.Sha256)
-            throw new InvalidDataException($"The stored copy of version {version.VersionNo} was changed outside File Vault, so it cannot be used.");
+            throw new InvalidDataException($"The stored copy of version {version.VersionNo} was changed outside Fincubed Vault, so it cannot be used.");
         return path;
     }
 

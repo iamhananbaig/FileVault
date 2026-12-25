@@ -134,7 +134,7 @@ public class FilingTests
             Assert.Equal(["Slow.pdf"], first.Unfiled.Select(Path.GetFileName));
         }
 
-        _vault.Download("While-off.docx", "arrived while File Vault was closed");
+        _vault.Download("While-off.docx", "arrived while Fincubed Vault was closed");
         var second = Create();
         await using (new Running<DownloadWatcher>(second, second.RunAsync))
         {

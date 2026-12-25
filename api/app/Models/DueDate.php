@@ -6,7 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** The user enters every date. File Vault never works out a legal deadline. */
+/** The user enters every date. Fincubed Vault never works out a legal deadline. */
 class DueDate extends Model
 {
     /** These end by recording the result or the next step, not by hand. */

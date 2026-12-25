@@ -29,7 +29,7 @@ public partial class FoldersViewModel : ViewModelBase
 
     public bool IsFirst { get; }
     public string Heading => IsFirst ? "Choose your folders" : "Folders on this PC";
-    public string SaveText => IsFirst ? "Save and start" : "Save and restart File Vault";
+    public string SaveText => IsFirst ? "Save and start" : "Save and restart Fincubed Vault";
     public static bool HasTestFolders => FolderSettings.Test is not null;
 
     public event Action? RestartRequested;

@@ -38,7 +38,7 @@ public sealed class VaultEngine : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private Task _running = Task.CompletedTask;
 
-    /// <summary>Throws IOException when the folder cannot be reached, or File Vault is already running on it.</summary>
+    /// <summary>Throws IOException when the folder cannot be reached, or Fincubed Vault is already running on it.</summary>
     public VaultEngine(VaultPaths paths, IWorkbookProbe probe, ApiClient api, IPowerGuard? power, IFileOpener opener,
         Func<GuardedWriter, IEnumerable<ISpeedProbe>> speedProbes, EngineOptions options, TimeProvider time)
     {
@@ -47,7 +47,7 @@ public sealed class VaultEngine : IAsyncDisposable
         (_paths, Api, _options, _time) = (paths, api, options, time);
         _writer = new GuardedWriter(paths);
         try { _instance = _writer.AcquireLock(paths.InstanceLock); }
-        catch (IOException) { throw new IOException("File Vault is already running."); }
+        catch (IOException) { throw new IOException("Fincubed Vault is already running."); }
         // A vault chosen in Settings is never made here. While it cannot be reached, the app waits for it.
         _writer.CreateTestVault();
 
@@ -90,7 +90,7 @@ public sealed class VaultEngine : IAsyncDisposable
 
     public void Start()
     {
-        Logs.Note("File Vault started");
+        Logs.Note("Fincubed Vault started");
         _running = Task.Run(async () =>
         {
             List<Task> tasks = [Queue.RunAsync(_stop.Token), Downloads.RunAsync(_stop.Token),
@@ -102,7 +102,7 @@ public sealed class VaultEngine : IAsyncDisposable
             if (!_stop.IsCancellationRequested)
             {
                 Logs.Note($"Stopped by an error: {first.Exception?.InnerException}");
-                Fault = $"File Vault stopped working and must be restarted. {first.Exception?.InnerException?.Message}";
+                Fault = $"Fincubed Vault stopped working and must be restarted. {first.Exception?.InnerException?.Message}";
                 Faulted?.Invoke();
                 await _stop.CancelAsync();
             }
@@ -134,7 +134,7 @@ public sealed class VaultEngine : IAsyncDisposable
             var known = _journal.Paths.Select(_paths.Relative).ToList();
             var missing = known.Count(file => !System.IO.File.Exists(there.FromRelative(file)));
             if (missing > 0 && !agreed)
-                return $"{missing} of {known.Count} filed document{(known.Count == 1 ? " is" : "s are")} not in {folders.Vault}, and would show as missing to everyone. File Vault does not move them. Use this folder anyway?";
+                return $"{missing} of {known.Count} filed document{(known.Count == 1 ? " is" : "s are")} not in {folders.Vault}, and would show as missing to everyone. Fincubed Vault does not move them. Use this folder anyway?";
         }
         FolderSettings.Record(_paths, _writer).Save(folders);
         Logs.Note($"Folders changed. Vault: {folders.Vault}. Watched: {string.Join(", ", folders.Watched)}");

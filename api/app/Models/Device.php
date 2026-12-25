@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** A PC running File Vault. The app makes up its own id once and registers when someone signs in. */
+/** A PC running Fincubed Vault. The app makes up its own id once and registers when someone signs in. */
 class Device extends Model
 {
     protected $guarded = ['id'];

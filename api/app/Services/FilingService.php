@@ -201,7 +201,7 @@ class FilingService
     /** Tells everyone, including whoever changed it (C2). */
     private function alertFinalChanged(Document $file, Version $version): void
     {
-        $who = $version->edited_here ? "by {$version->creator->name}" : 'outside File Vault, so who did it is not known';
+        $who = $version->edited_here ? "by {$version->creator->name}" : 'outside Fincubed Vault, so who did it is not known';
         $message = basename($file->relative_path)." is Final, but was changed {$who}. Version {$file->final_version} was the Final one. The change is version {$version->version_no}.";
         foreach (User::where('is_active', true)->pluck('id') as $userId) {
             Alert::create(['user_id' => $userId, 'file_id' => $file->id, 'message' => $message]);

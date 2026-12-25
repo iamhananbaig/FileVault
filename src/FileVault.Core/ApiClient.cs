@@ -442,7 +442,7 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         }
         catch (Exception error) when (error is HttpRequestException || (error is OperationCanceledException && !cancel.IsCancellationRequested))
         {
-            throw new ApiException(0, "Cannot reach the File Vault server.");
+            throw new ApiException(0, "Cannot reach the Fincubed Vault server.");
         }
     }
 
@@ -468,7 +468,7 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         }
         catch (Exception error) when (error is HttpRequestException or JsonException)
         {
-            throw new ApiException(0, "The File Vault server sent an answer the app cannot read.");
+            throw new ApiException(0, "The Fincubed Vault server sent an answer the app cannot read.");
         }
     }
 }

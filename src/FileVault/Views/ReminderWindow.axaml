@@ -6,7 +6,7 @@
         Icon="/Assets/filevault.ico"
         Width="400" SizeToContent="Height" CanResize="False" Topmost="True"
         WindowStartupLocation="CenterScreen"
-        Title="File Vault reminder">
+        Title="Fincubed Vault reminder">
     <StackPanel Margin="20" Spacing="8">
         <TextBlock Classes="heading" Text="{Binding Heading}" />
         <ItemsControl ItemsSource="{Binding Names}">

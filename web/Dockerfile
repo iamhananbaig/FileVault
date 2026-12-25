@@ -1,4 +1,4 @@
-# nginx in front of the API. File Vault has no website: people use the Windows app.
+# nginx in front of the API. Fincubed Vault has no website: people use the Windows app.
 FROM nginx:1.28.0-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

@@ -112,7 +112,7 @@ public sealed class FileDropTarget(Action<IReadOnlyList<DroppedFile>> dropped, A
             {
                 TYMED.TYMED_HGLOBAL => ReadGlobal(medium.unionmember),
                 TYMED.TYMED_ISTREAM => ReadStream(medium.unionmember),
-                _ => throw new InvalidDataException("The attachment came in a form File Vault does not know."),
+                _ => throw new InvalidDataException("The attachment came in a form Fincubed Vault does not know."),
             };
         }
         finally

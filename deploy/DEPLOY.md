@@ -1,4 +1,4 @@
-# Deploying the File Vault API
+# Deploying the Fincubed Vault API
 
 Same layout as `pharmacy_soft`: PHP-FPM and nginx in Docker, native MySQL over TCP, published on `127.0.0.1:5055` only, and reached through a Cloudflare Tunnel.
 

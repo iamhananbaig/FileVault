@@ -17,10 +17,10 @@ namespace FileVault;
 
 public partial class App : Application
 {
-    /// <summary>Set while the app runs. Starting File Vault a second time calls it, on a background thread.</summary>
+    /// <summary>Set while the app runs. Starting Fincubed Vault a second time calls it, on a background thread.</summary>
     internal static Action? ShowRequested { get; private set; }
 
-    /// <summary>Set when File Vault must start again after it has fully closed.</summary>
+    /// <summary>Set when Fincubed Vault must start again after it has fully closed.</summary>
     internal static bool RestartWanted { get; private set; }
 
     public override void Initialize()
@@ -43,7 +43,7 @@ public partial class App : Application
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                main = new MainViewModel($"{error.Message} Close File Vault and start it again.");
+                main = new MainViewModel($"{error.Message} Close Fincubed Vault and start it again.");
             }
 
             if (engine is not null)
@@ -89,7 +89,7 @@ public partial class App : Application
         if (OperatingSystem.IsWindows()) AcceptDrops(main, window);
         main.ChangelogRequested += popup => new ChangelogWindow(popup).Show();
 
-        // Closing the window only hides it: files are versioned as long as File Vault runs in the tray.
+        // Closing the window only hides it: files are versioned as long as Fincubed Vault runs in the tray.
         var quitting = false;
         window.Closing += (_, e) =>
         {
@@ -104,8 +104,8 @@ public partial class App : Application
             e.Cancel = true;
             ShowWindow();
         };
-        var tray = new TrayIcon { Icon = window.Icon, ToolTipText = "File Vault" };
-        var open = new NativeMenuItem("Open File Vault");
+        var tray = new TrayIcon { Icon = window.Icon, ToolTipText = "Fincubed Vault" };
+        var open = new NativeMenuItem("Open Fincubed Vault");
         open.Click += (_, _) => ShowWindow();
         var quit = new NativeMenuItem("Quit");
         quit.Click += (_, _) =>

@@ -19,7 +19,7 @@ public sealed class SubmissionFolder(VaultPaths paths, GuardedWriter writer, Tri
                 var source = paths.FromRelative(version.RelativePath);
                 if (!File.Exists(source)) throw new FileNotFoundException($"The stored copy for {part.Name} was not found in the vault.");
                 if (await FileCopier.HashAsync(source, cancel) != version.Sha256)
-                    throw new InvalidDataException($"The stored copy for {part.Name} was changed outside File Vault, so it was not used.");
+                    throw new InvalidDataException($"The stored copy for {part.Name} was changed outside Fincubed Vault, so it was not used.");
                 var target = Path.Combine(folder, $"{i:D2}_{part.Name}{Path.GetExtension(source)}");
                 if (await FileCopier.CopyCheckedAsync(writer, source, target, version.Sha256, cancel) is null)
                     throw new IOException("A copy did not match. Try again.");

@@ -25,6 +25,11 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private RoundRow? _round;
     private CaseFileRow? _file;
     private CasePlace? _place;
+    private int _loadNumber;
+    private int _detailsNumber;
+    private Task _latestLoad = Task.CompletedTask;
+    private Task _latestDetails = Task.CompletedTask;
+    private long? _shown;
     private DueRow? _due;
     private HearingRow? _hearing;
     private OrderRow? _order;
@@ -174,18 +179,27 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
         if (number == _searchNumber) await LoadAsync();
     }
 
-    /// <summary>Loads everything again, keeping the selection and any form being filled in.</summary>
-    public async Task LoadAsync()
+    /// <summary>
+    /// Loads everything again, keeping the selection and any form being filled in. When a newer load starts
+    /// meanwhile, this one waits for it, so the screen is up to date whenever this ends.
+    /// </summary>
+    public Task LoadAsync() => _latestLoad = LoadListAsync();
+
+    private async Task LoadListAsync()
     {
         try
         {
             OnPropertyChanged(nameof(CanManage));
-            var number = ++_searchNumber;
+            var number = ++_loadNumber;
             var cases = await engine.Api.CasesAsync(Search, OpenOnly, CancellationToken.None);
             var due = await engine.Api.DueDatesAsync(CancellationToken.None);
-            if (number != _searchNumber) return;
+            if (number != _loadNumber)
+            {
+                await _latestLoad;
+                return;
+            }
             DueDates = due.Select(d => new DueRow(d, this)).ToList();
-            var id = Details?.Info.Id;
+            var id = _shown;
             _reloading = true;
             Cases = cases.Select(c => new CaseRow(c)).ToList();
             Selected = Cases.FirstOrDefault(c => c.Info.Id == id);
@@ -198,8 +212,12 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
         }
     }
 
-    private async Task LoadDetailsAsync(long? id)
+    private Task LoadDetailsAsync(long? id) => _latestDetails = LoadCaseAsync(id);
+
+    private async Task LoadCaseAsync(long? id)
     {
+        var number = ++_detailsNumber;
+        _shown = id;
         if (id is null)
         {
             Details = null;
@@ -208,7 +226,11 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
         try
         {
             var details = await engine.Api.CaseAsync(id.Value, CancellationToken.None);
-            if (Selected is not null && Selected.Info.Id != id) return; // Another case was chosen meanwhile.
+            if (number != _detailsNumber)
+            {
+                await _latestDetails; // Asked again meanwhile, so this answer may be older, or for another case.
+                return;
+            }
             CaseDueDates = details.DueDates.Select(d => new DueRow(d, this)).ToList();
             Rounds = details.RoundDetails.Select(r => new RoundRow(r, CaseDueDates.FirstOrDefault(d => d.Info.RoundId == r.Id && !d.Info.IsDone), CanManage, MaySubmit, this)).ToList();
             OtherFiles = details.Files.Select(f => new CaseFileRow(f, null, null, CanManage, this)).ToList();

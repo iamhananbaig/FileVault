@@ -34,8 +34,8 @@ public partial class MainViewModel : ViewModelBase
     private FilingViewModel? _popup;
     private long? _signedInAs;
 
-    /// <summary>Used by the designer, and when File Vault cannot start.</summary>
-    public MainViewModel(string problem = "File Vault needs Windows and Excel.") => Problem = problem;
+    /// <summary>Used by the designer, and when Fincubed Vault cannot start.</summary>
+    public MainViewModel(string problem = "Fincubed Vault needs Windows and Excel.") => Problem = problem;
 
     /// <summary>A PC where no folders were chosen yet.</summary>
     public MainViewModel(FoldersViewModel setup)
@@ -172,7 +172,7 @@ public partial class MainViewModel : ViewModelBase
         Page.Cases => "Notices, replies, hearings, orders and appeals",
         Page.Files => "Find a filed document and see every version of it",
         Page.Filing => "New files from the folders you watch. You can also drop files or Outlook attachments on this window.",
-        Page.Activity => "What File Vault is doing on this PC",
+        Page.Activity => "What Fincubed Vault is doing on this PC",
         Page.People => "Who can sign in, and what each role allows",
         Page.Departments => "The choices in the filing popup",
         _ => "The folders on this PC, and the nightly backup",
@@ -238,7 +238,7 @@ public partial class MainViewModel : ViewModelBase
     {
         var waiting = _engine?.Queue.Unfinished ?? 0;
         if (waiting == 0) return true;
-        CloseWarning = $"{waiting} file{(waiting == 1 ? " is" : "s are")} still waiting to be filed. They will continue when File Vault next starts.";
+        CloseWarning = $"{waiting} file{(waiting == 1 ? " is" : "s are")} still waiting to be filed. They will continue when Fincubed Vault next starts.";
         return false;
     }
 

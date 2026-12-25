@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core" xmlns:v="using:FileVault.Views"
         x:Class="FileVault.Views.MainWindow" x:DataType="vm:MainViewModel" x:Name="Root"
-        Icon="/Assets/filevault.ico" Width="1240" Height="780" MinWidth="1000" MinHeight="600" Title="File Vault">
+        Icon="/Assets/filevault.ico" Width="1240" Height="780" MinWidth="1000" MinHeight="600" Title="Fincubed Vault">
     <Design.DataContext><vm:MainViewModel /></Design.DataContext>
     <Window.Styles>
         <Style Selector="StackPanel.form"><Setter Property="Width" Value="340" /><Setter Property="Spacing" Value="14" /></Style>
@@ -31,7 +31,7 @@
 
             <Border Classes="card" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowSignIn}">
                 <StackPanel Classes="form" DataContext="{Binding SignIn}">
-                    <TextBlock Classes="title" Text="File Vault" />
+                    <TextBlock Classes="title" Text="Fincubed Vault" />
                     <TextBlock Classes="quiet" Text="Sign in to continue" />
                     <StackPanel><TextBlock Classes="label" Text="Server address" /><TextBox Text="{Binding Server}" PlaceholderText="https://" AutomationProperties.Name="Server address" /></StackPanel>
                     <StackPanel><TextBlock Classes="label" Text="Email" /><TextBox Text="{Binding Email}" AutomationProperties.Name="Email" /></StackPanel>
@@ -56,7 +56,7 @@
             <Grid ColumnDefinitions="220,*" IsVisible="{Binding IsReady}">
                 <Border Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="12">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" FontSize="18" FontWeight="SemiBold" Margin="12,8,0,20" Text="File Vault" />
+                        <TextBlock DockPanel.Dock="Top" FontSize="18" FontWeight="SemiBold" Margin="12,8,0,20" Text="Fincubed Vault" />
                         <StackPanel DockPanel.Dock="Bottom" Spacing="10">
                             <StackPanel><TextBlock Classes="label" Text="Appearance" />
                                 <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding ThemeIndex}" AutomationProperties.Name="Appearance"><ComboBoxItem Content="Same as Windows" /><ComboBoxItem Content="Light" /><ComboBoxItem Content="Dark" /></ComboBox>

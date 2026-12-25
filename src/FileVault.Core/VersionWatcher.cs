@@ -12,7 +12,7 @@ public sealed record OpenRecord(string File, bool IsOpen);
 
 /// <summary>
 /// Watches filed documents and stores a version after each changed close. The PC where the file was open
-/// does it at once. Changes made elsewhere, perhaps on a PC without File Vault, are picked up later (V4).
+/// does it at once. Changes made elsewhere, perhaps on a PC without Fincubed Vault, are picked up later (V4).
 /// </summary>
 public sealed class VersionWatcher(
     VaultPaths paths, GuardedWriter writer, IWorkbookProbe probe, Versioner versioner, VersionJournal journal, IVersionRegistry registry,
@@ -132,7 +132,7 @@ public sealed class VersionWatcher(
     {
         lock (_gate) if (_files.ContainsKey(path)) return;
 
-        // Settled at the last version, so a change made while File Vault was off is found now (V3).
+        // Settled at the last version, so a change made while Fincubed Vault was off is found now (V3).
         // Without a record on this PC, the file is checked against Laravel once it is free.
         var latest = journal.Latest(path);
         var changed = latest is null || FileStamp.Read(path) != latest.Stamp;
@@ -141,7 +141,7 @@ public sealed class VersionWatcher(
             OpenedHere = changed && _open.Find(paths.Relative(path)) is { IsOpen: true },
         };
         if (latest is { IsCertain: false }) file.DueAt = time.GetUtcNow() + FileStamp.Fresh;
-        if (file.OpenedHere) logs.Note($"{paths.Relative(path)}: was open here when File Vault stopped, checking it");
+        if (file.OpenedHere) logs.Note($"{paths.Relative(path)}: was open here when Fincubed Vault stopped, checking it");
         lock (_gate) _files.Add(path, file);
         Changed?.Invoke();
     }

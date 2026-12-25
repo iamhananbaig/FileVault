@@ -23,7 +23,7 @@ public sealed class GuardedWriter(VaultPaths paths)
     {
         var full = Path.GetFullPath(path, paths.Root);
         var allowed = paths.WatchFolders.Append(paths.Vault).Append(paths.Root).FirstOrDefault(folder => IsInside(full, folder) || full.Equals(folder, Comparison))
-            ?? throw new UnauthorizedAccessException($"Refused to write outside the File Vault folders: {full}");
+            ?? throw new UnauthorizedAccessException($"Refused to write outside the Fincubed Vault folders: {full}");
         if (full.Equals(paths.Root, Comparison)) throw new UnauthorizedAccessException($"Refused to write to {full} itself.");
 
         for (var part = full; part is not null && IsInside(part, allowed); part = Path.GetDirectoryName(part))
@@ -35,7 +35,7 @@ public sealed class GuardedWriter(VaultPaths paths)
         return full;
     }
 
-    /// <summary>Makes File Vault's own folder at the first start.</summary>
+    /// <summary>Makes Fincubed Vault's own folder at the first start.</summary>
     public void CreateOwnFolder() => Directory.CreateDirectory(paths.Root);
 
     /// <summary>Tests only. A vault chosen in Settings must already exist.</summary>

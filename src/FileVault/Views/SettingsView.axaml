@@ -4,14 +4,14 @@
     <v:FoldersCard DataContext="{Binding Folders}" />
     <Border Classes="card" IsVisible="{Binding CanStartWithWindows}">
         <StackPanel Spacing="4">
-            <CheckBox Content="Start File Vault when I sign in to Windows" IsChecked="{Binding StartsWithWindows}" />
+            <CheckBox Content="Start Fincubed Vault when I sign in to Windows" IsChecked="{Binding StartsWithWindows}" />
             <TextBlock Classes="quiet wrap" Text="It starts in the tray, so files are noticed and versioned without opening this window." />
         </StackPanel>
     </Border>
     <Border Classes="card" IsVisible="{Binding CanManageBackup}">
         <StackPanel Spacing="12">
             <TextBlock Classes="heading" Text="Nightly database backup" />
-            <TextBlock Classes="quiet wrap" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked. It also stores versions of files changed on PCs without File Vault." />
+            <TextBlock Classes="quiet wrap" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked. It also stores versions of files changed on PCs without Fincubed Vault." />
             <StackPanel><TextBlock Classes="label" Text="PC that makes the backup" />
                 <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding BackupPc}" HorizontalAlignment="Stretch" PlaceholderText="Choose a PC" AutomationProperties.Name="PC that makes the backup">
                     <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DeviceInfo"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>

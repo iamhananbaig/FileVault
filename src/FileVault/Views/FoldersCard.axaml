@@ -8,7 +8,7 @@
                     <TextBox Text="{Binding Vault}" AutomationProperties.Name="Vault folder" />
                     <Button Grid.Column="2" Content="Browse…" Click="BrowseVault" AutomationProperties.Name="Browse for the vault folder" />
                 </Grid>
-                <TextBlock Classes="quiet wrap" Margin="0,4,0,0" Text="Use the same shared folder on every PC. File Vault does not move documents that are already filed." />
+                <TextBlock Classes="quiet wrap" Margin="0,4,0,0" Text="Use the same shared folder on every PC. Fincubed Vault does not move documents that are already filed." />
             </StackPanel>
             <StackPanel><TextBlock Classes="label" Text="Watched folders, where new files are noticed" />
                 <ItemsControl ItemsSource="{Binding Watched}">

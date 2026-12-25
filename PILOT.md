@@ -1,6 +1,6 @@
 # Pilot checklist (phase 6)
 
-Both users run File Vault on real work before anyone else joins. "Proven" means an automated test covers it on this PC, not on the real share.
+Both users run Fincubed Vault on real work before anyone else joins. "Proven" means an automated test covers it on this PC, not on the real share.
 
 ## Decide or set up first
 

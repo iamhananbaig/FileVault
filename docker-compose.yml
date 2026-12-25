@@ -1,4 +1,4 @@
-# File Vault — Docker stack (same layout as pharmacy_soft / ifrs16).
+# Fincubed Vault — Docker stack (same layout as pharmacy_soft / ifrs16).
 #   web          nginx: passes /api to app (published on 127.0.0.1:5055 only)
 #   app          PHP-FPM 8.4 running the Laravel API (migrates on start when RUN_MIGRATIONS=true)
 #   scheduler    nightly clean-up (routes/console.php)
@@ -15,7 +15,7 @@ x-api: &api
   image: filevault-app:latest
   restart: unless-stopped
   environment: &api-env
-    APP_NAME: "File Vault"
+    APP_NAME: "Fincubed Vault"
     APP_ENV: production
     APP_DEBUG: "false"
     APP_KEY: ${APP_KEY:?set APP_KEY in .env}
