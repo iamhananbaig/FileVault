@@ -48,10 +48,13 @@ Route::middleware('auth:api')->group(function () {
             Route::put('/rounds/{round}/annexes', [CaseController::class, 'orderAnnexes']);
             Route::post('/cases/{case}/hearings', [HearingController::class, 'store']);
             Route::patch('/hearings/{hearing}', [HearingController::class, 'update']);
+            Route::delete('/hearings/{hearing}', [HearingController::class, 'destroy']);
             Route::post('/hearings/{hearing}/result', [HearingController::class, 'result']);
             Route::post('/hearings/{hearing}/annexes', [CaseController::class, 'addHearingAnnexes']);
             Route::put('/hearings/{hearing}/annexes', [CaseController::class, 'orderHearingAnnexes']);
             Route::post('/cases/{case}/orders', [HearingController::class, 'storeOrder']);
+            Route::patch('/orders/{order}', [HearingController::class, 'updateOrder']);
+            Route::delete('/orders/{order}', [HearingController::class, 'destroyOrder']);
             Route::post('/orders/{order}/next-step', [HearingController::class, 'nextStep']);
             Route::post('/orders/{order}/appeal', [HearingController::class, 'appeal']);
             Route::patch('/annexes/{annex}', [CaseController::class, 'renameAnnex']);
@@ -71,6 +74,12 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/versions/{version}/confirm', [FileController::class, 'confirm']);
         Route::put('/sessions', [SessionController::class, 'update']);
 
+        // The chosen PC makes the backup, whoever is signed in there. The file is encrypted, and every PC needs the plan.
+        Route::get('/settings', [SettingController::class, 'index']);
+        Route::post('/backups', [BackupController::class, 'store']);
+        Route::get('/backups/{backup}/file', [BackupController::class, 'file']);
+        Route::post('/backups/{backup}/confirm', [BackupController::class, 'confirm']);
+
         Route::middleware('permission:departments.manage')->group(function () {
             Route::apiResource('departments', DepartmentController::class)->only(['store', 'update']);
             Route::apiResource('document-types', DocumentTypeController::class)->only(['store', 'update']);
@@ -83,11 +92,7 @@ Route::middleware('auth:api')->group(function () {
 
         Route::middleware('permission:settings.manage')->group(function () {
             Route::apiResource('devices', DeviceController::class)->only(['index', 'update']);
-            Route::get('/settings', [SettingController::class, 'index']);
             Route::patch('/settings', [SettingController::class, 'update']);
-            Route::post('/backups', [BackupController::class, 'store']);
-            Route::get('/backups/{backup}/file', [BackupController::class, 'file']);
-            Route::post('/backups/{backup}/confirm', [BackupController::class, 'confirm']);
         });
     });
 });

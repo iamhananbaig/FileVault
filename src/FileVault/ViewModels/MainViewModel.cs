@@ -33,6 +33,8 @@ public partial class MainViewModel : ViewModelBase
     private bool _noticesShown;
     private FilingViewModel? _popup;
     private long? _signedInAs;
+    private bool _signedOut;
+    private int _signInAsk;
 
     /// <summary>Used by the designer, and when Fincubed Vault cannot start.</summary>
     public MainViewModel(string problem = "Fincubed Vault needs Windows and Excel.") => Problem = problem;
@@ -78,6 +80,12 @@ public partial class MainViewModel : ViewModelBase
 
     /// <summary>How often the lists and reminders are asked for again.</summary>
     public TimeSpan RefreshEvery { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often to ask again for a sign-in that ended by itself.</summary>
+    public TimeSpan AskSignInEvery { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>The session ended, or there was none at the start. The window may be hidden in the tray.</summary>
+    public event Action? SignInNeeded;
 
     /// <summary>The view shows this popup and disposes of it when Closed is raised.</summary>
     public event Action<FilingViewModel>? AskRequested;
@@ -231,6 +239,18 @@ public partial class MainViewModel : ViewModelBase
             }
         }
         IsConnecting = false;
+        if (User is null) _ = AskSignInAsync(null);
+    }
+
+    private async Task AskSignInAsync(string? why)
+    {
+        var ask = ++_signInAsk;
+        if (why is not null) SignIn!.Error = why;
+        while (ask == _signInAsk && User is null)
+        {
+            SignInNeeded?.Invoke();
+            await Task.Delay(AskSignInEvery);
+        }
     }
 
     /// <summary>Returns true when it is fine to close now. Otherwise shows how many files are waiting (P9).</summary>
@@ -249,7 +269,11 @@ public partial class MainViewModel : ViewModelBase
     private void CloseAnyway() => CloseConfirmed?.Invoke();
 
     [RelayCommand]
-    private Task SignOutAsync() => TryAsync(() => _engine!.Api.LogoutAsync(CancellationToken.None));
+    private Task SignOutAsync()
+    {
+        _signedOut = true; // On purpose, so do not ask to sign in again.
+        return TryAsync(() => _engine!.Api.LogoutAsync(CancellationToken.None));
+    }
 
     [RelayCommand]
     private void Retry(Guid id) => _engine!.Queue.TryAgain(id);
@@ -281,7 +305,10 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task SessionChangedAsync()
     {
+        var wasSignedIn = User is not null;
         User = _engine!.Api.User;
+        if (User is not null) _signedOut = false;
+        else if (wasSignedIn && !_signedOut) _ = AskSignInAsync("Your session has ended. Sign in again. Until then, new versions wait on this PC.");
         NewPassword = User?.MustChangePassword == true ? NewPassword ?? new NewPasswordViewModel(_engine) : null;
         if (!IsReady)
         {
@@ -410,6 +437,7 @@ public partial class MainViewModel : ViewModelBase
         WatchState.Retrying => "Waiting to retry",
         WatchState.Missing => "Not found",
         WatchState.NotFiled => "Not filed",
+        WatchState.Held => "Kept on this PC until the server answers",
         _ => "Closed",
     };
 }

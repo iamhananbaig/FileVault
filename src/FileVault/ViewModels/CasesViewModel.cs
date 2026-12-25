@@ -13,7 +13,7 @@ using FileVault.Core;
 namespace FileVault.ViewModels;
 
 /// <summary>The form open on the cases page. Only one at a time, so it is always clear what Save does.</summary>
-public enum CaseForm { None, NewCase, AddFiles, Move, Submit, Extend, DueDate, Hearing, HearingDetails, HearingResult, SubmitPapers, Order, NextStep, Appeal }
+public enum CaseForm { None, NewCase, AddFiles, Move, Submit, Extend, DueDate, Hearing, HearingDetails, HearingResult, SubmitPapers, Order, NextStep, Appeal, Give, Remove }
 
 /// <summary>Cases, their rounds and due dates (C3 to C5, T1 to T13), with hearings, orders and appeals (H1 to H10). The user enters every date.</summary>
 public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel departments) : ViewModelBase
@@ -132,6 +132,14 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     [ObservableProperty] public partial string Forum { get; set; } = "";
     [ObservableProperty] public partial bool IsStay { get; set; }
 
+    /// <summary>False while a recorded order is being corrected.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AsksRoundDue))] public partial bool IsNewOrder { get; set; } = true;
+    [ObservableProperty] public partial bool AsksHearingDate { get; set; }
+    [ObservableProperty] public partial bool ChoosesLabel { get; set; } = true;
+
+    /// <summary>What is about to be removed, in words.</summary>
+    [ObservableProperty] public partial string RemoveText { get; set; } = "";
+
     // Dates
     [ObservableProperty] public partial DateTime? Date { get; set; }
     [ObservableProperty] public partial string Reason { get; set; } = "";
@@ -143,7 +151,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     public bool IsEmpty => !HasDetails && !HasForm;
     public IReadOnlyList<LabelChoice> Labels => LabelChoice.All;
     /// <summary>Files dropped on the window go into the form then, instead of each opening a popup.</summary>
-    public bool TakesFiles => Form is CaseForm.AddFiles or CaseForm.Order;
+    public bool TakesFiles => Form == CaseForm.AddFiles || (Form == CaseForm.Order && IsNewOrder);
 
     public IReadOnlyList<Choice> Results { get; } = [new("adjourned", "Adjourned to another date"), new("documents", "More documents asked for"), new("awaited", "Order awaited")];
     public IReadOnlyList<Choice> OrderResults { get; } = new[] { "for us", "partly", "against us", "sent back" }.Select(r => new Choice(r, OrderRow.Name(r))).ToList();
@@ -153,7 +161,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     public bool AsksStepDate => Step?.Key is "pay" or "appeal";
 
     /// <summary>An appeal order that sends the matter back starts a new round in the original case (H9).</summary>
-    public bool AsksRoundDue => OrderResult?.Key == "sent back" && Details?.Info.ParentCaseId is not null;
+    public bool AsksRoundDue => IsNewOrder && OrderResult?.Key == "sent back" && Details?.Info.ParentCaseId is not null;
     public bool HasForm => Form != CaseForm.None;
     public bool HasDetails => Details is not null;
     public bool IsClosed => Details?.Info.Status == "Closed";
@@ -295,6 +303,13 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private void AddRoundFiles(RoundRow round) => OpenFiles(new CasePlace("", round.Info.Id, null, "", false, []), null, "other", $"Add files to round {round.Info.RoundNo}");
 
     [RelayCommand]
+    private void AddProof(RoundRow round)
+    {
+        OpenFiles(new CasePlace("", round.Info.Id, null, "", false, []), null, "proof", $"Add proof to round {round.Info.RoundNo}");
+        ChoosesLabel = false;
+    }
+
+    [RelayCommand]
     private void AddPapers(HearingRow hearing) => OpenFiles(new CasePlace("", null, hearing.Info.Id, "", false, []), null, "hearing paper", $"Add papers to hearing {hearing.Info.HearingNo}");
 
     [RelayCommand]
@@ -304,6 +319,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     {
         (_place, _file) = (place, annexesOf);
         PicksAreAnnexes = annexesOf is not null;
+        ChoosesLabel = !PicksAreAnnexes;
         Label = LabelChoice.All.First(l => l.Key == label);
         PrepareNewFiles(annexesOf is not null ? "Annex" : label.Split(' ')[0]);
         Open(CaseForm.AddFiles, title);
@@ -466,6 +482,8 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
 
     private void CheckNothingWaits()
     {
+        if (engine.Versions.HeldCount > 0)
+            throw new InvalidDataException("Some edits are still kept on this PC until the server answers. Submit once they are stored, so the right version is recorded.");
         if (engine.Queue.Items.Any(i => IsUnfinished(i) && i.Case?.CaseId == Details!.Info.Id))
             throw new InvalidDataException("Files for this case are still being filed. Submit once they are done, or they would be left out.");
     }
@@ -532,6 +550,32 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
         await TryAsync(LoadPeopleAsync);
     }
 
+    /// <summary>Hands a due date to someone else, who then gets its reminders.</summary>
+    [RelayCommand]
+    private Task GiveDueAsync(DueRow due)
+    {
+        _due = due;
+        Open(CaseForm.Give, $"Who takes over: {due.Info.Title}");
+        return TryAsync(LoadPeopleAsync);
+    }
+
+    [RelayCommand]
+    private Task GiveCaseAsync()
+    {
+        _due = null;
+        Open(CaseForm.Give, "Who takes over this case and its dates?");
+        return TryAsync(LoadPeopleAsync);
+    }
+
+    [RelayCommand]
+    private Task SaveGiveAsync()
+    {
+        var person = Person;
+        return SaveAsync($"{person?.Name} takes over.", () => person is null ? throw new InvalidDataException("Choose a person.")
+            : _due is { } due ? engine.Api.GiveDueDateAsync(due.Info.Id, person.Id, CancellationToken.None)
+            : engine.Api.GiveCaseAsync(Details!.Info.Id, person.Id, CancellationToken.None));
+    }
+
     private async Task LoadPeopleAsync()
     {
         People = await engine.Api.PeopleAsync(CancellationToken.None);
@@ -561,12 +605,14 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private void EditHearing(HearingRow hearing)
     {
         _hearing = hearing;
+        AsksHearingDate = hearing.Info.Result is null;
+        (Date, Time) = (hearing.Info.StartsAt.Date, hearing.Info.StartsAt.TimeOfDay);
         (Place, Officer, Attendees) = (hearing.Info.Place ?? "", hearing.Info.Officer ?? "", hearing.Info.Attendees ?? "");
         Open(CaseForm.HearingDetails, $"Change hearing {hearing.Info.HearingNo}");
     }
 
     [RelayCommand]
-    private Task SaveHearingDetailsAsync() => SaveAsync("Hearing changed.", () => engine.Api.UpdateHearingAsync(_hearing!.Info.Id, Text(Place), Text(Officer), Text(Attendees), CancellationToken.None));
+    private Task SaveHearingDetailsAsync() => SaveAsync("Hearing changed.", () => engine.Api.UpdateHearingAsync(_hearing!.Info.Id, AsksHearingDate ? Moment() : null, Text(Place), Text(Officer), Text(Attendees), CancellationToken.None));
 
     [RelayCommand]
     private void RecordResult(HearingRow hearing)
@@ -602,23 +648,65 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
         OrderFiles = OtherFiles.Concat(Rounds.SelectMany(r => r.Files)).OrderByDescending(f => f.Info.Label == "order").ToList();
         OrderFile = OrderFiles.LastOrDefault(f => f.Info.Label == "order" && Timeline.OfType<OrderRow>().All(o => o.Info.FileId != f.Info.File.Id));
         PicksAreAnnexes = false;
+        IsNewOrder = true;
         PrepareNewFiles("Order");
         Open(CaseForm.Order, "Record an order");
     }
 
+    [RelayCommand]
+    private void EditOrder(OrderRow order)
+    {
+        _order = order;
+        var info = order.Info;
+        (OrderNo, Amount) = (info.OrderNo, info.Amount?.ToString("0.##", CultureInfo.CurrentCulture) ?? "");
+        (OrderDate, ReceivedOn) = (info.OrderDate.ToDateTime(TimeOnly.MinValue), info.ReceivedOn.ToDateTime(TimeOnly.MinValue));
+        OrderResult = OrderResults.First(r => r.Key == info.Result);
+        IsNewOrder = false;
+        Open(CaseForm.Order, $"Change order {info.OrderNo}");
+    }
+
+    [RelayCommand]
+    private void AskRemoveHearing(HearingRow hearing)
+    {
+        (_hearing, _order) = (hearing, null);
+        RemoveText = $"Hearing {hearing.Info.HearingNo} on {hearing.When} was a mistake? If an earlier hearing was adjourned to it, that one asks for its result again.";
+        Open(CaseForm.Remove, $"Remove hearing {hearing.Info.HearingNo}");
+    }
+
+    [RelayCommand]
+    private void AskRemoveOrder(OrderRow order)
+    {
+        (_hearing, _order) = (null, order);
+        RemoveText = $"Order {order.Info.OrderNo} was recorded by mistake? Its reminders go too. Its file stays in the case.";
+        Open(CaseForm.Remove, $"Remove order {order.Info.OrderNo}");
+    }
+
+    [RelayCommand]
+    private Task ConfirmRemoveAsync() => SaveAsync(_hearing is not null ? "Hearing removed." : "Order removed.", () =>
+        _hearing is not null ? engine.Api.RemoveHearingAsync(_hearing.Info.Id, CancellationToken.None) : engine.Api.RemoveOrderAsync(_order!.Info.Id, CancellationToken.None));
+
     [ObservableProperty] public partial DateTime? RoundDue { get; set; }
 
     [RelayCommand]
-    private Task SaveOrderAsync() => SaveAsync("Order recorded.", async () =>
+    private Task SaveOrderAsync() => SaveAsync(IsNewOrder ? "Order recorded." : "Order changed.", async () =>
     {
-        if (NewAnnexes.Count > 1) throw new InvalidDataException("Choose one file for the order. Other papers can be added to the case afterwards.");
-        CheckNewFiles();
+        if (IsNewOrder)
+        {
+            if (NewAnnexes.Count > 1) throw new InvalidDataException("Choose one file for the order. Other papers can be added to the case afterwards.");
+            CheckNewFiles();
+        }
         decimal? amount = null;
         if (Amount.Trim().Length > 0)
             amount = decimal.TryParse(Amount, NumberStyles.Number, CultureInfo.CurrentCulture, out var number) ? number : throw new InvalidDataException("Enter the amount as a number.");
-        var id = await engine.Api.AddOrderAsync(Details!.Info.Id, new NewOrder(OrderNo.Trim(), Day(OrderDate, "the order date"), Day(ReceivedOn, "the date received"),
+        var order = new NewOrder(OrderNo.Trim(), Day(OrderDate, "the order date"), Day(ReceivedOn, "the date received"),
             OrderResult?.Key ?? throw new InvalidDataException("Choose the result."), amount, NewAnnexes.Count > 0 ? null : OrderFile?.Info.File.Id,
-            AsksRoundDue ? Day(RoundDue, "the reply due date for the original case") : null), CancellationToken.None);
+            AsksRoundDue ? Day(RoundDue, "the reply due date for the original case") : null);
+        if (!IsNewOrder)
+        {
+            await engine.Api.UpdateOrderAsync(_order!.Info.Id, order, CancellationToken.None);
+            return;
+        }
+        var id = await engine.Api.AddOrderAsync(Details!.Info.Id, order, CancellationToken.None);
         FileNew(new CaseLink("order") { CaseId = Details!.Info.Id, OrderId = id });
     });
 
@@ -675,10 +763,11 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private async Task SaveAsync(string? done, Func<Task> action)
     {
         Done = null;
+        var (closed, shown) = (IsClosed && done != "Case reopened.", _shown);
         if (!await TryAsync(action)) return;
         Form = CaseForm.None;
         await LoadAsync();
-        Done = done;
+        Done = closed && !IsClosed && shown == _shown ? $"{done} This opened the case again." : done;
     }
 
     private Task TryDoneAsync(Func<Task<string>> action)

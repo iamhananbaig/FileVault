@@ -13,6 +13,10 @@ class CaseRecord extends Model
 
     public const WAITING = 'Waiting for authority';
 
+    public const ORDER = 'Order received';
+
+    public const APPEALED = 'Under appeal';
+
     protected $table = 'cases';
 
     protected $guarded = ['id'];

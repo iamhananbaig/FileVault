@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\CaseFile;
+use App\Models\CaseRecord;
 use App\Models\DueDate;
 use App\Models\User;
 use App\Support\Audit;
@@ -38,8 +39,9 @@ class DueDateController extends Controller
             'kind' => ['sometimes', Rule::in(['other', 'stay'])],
             'title' => ['required', 'string', 'max:200'],
             'due_on' => ['required', 'date_format:Y-m-d'],
-            'assigned_to' => ['required', 'integer', 'exists:users,id'],
+            'assigned_to' => ['required', 'integer', 'exists:users,id,is_active,1'],
         ]);
+        abort_if(isset($data['case_id']) && CaseRecord::find($data['case_id'])->closed_at, 422, 'This case is closed, so its dates give no reminders. Reopen it first.');
         $due = DB::transaction(function () use ($data) {
             $due = DueDate::create($data + ['original_due_on' => $data['due_on']]);
             Audit::log('due-date.created', "Added due date {$data['due_on']}: {$due->title}", $due);
@@ -57,7 +59,7 @@ class DueDateController extends Controller
             'due_on' => ['sometimes', 'date_format:Y-m-d'],
             'change_reason' => ['required_with:due_on', 'string', 'max:500'],
             'extension_file_id' => ['nullable', 'integer', 'exists:files,id'],
-            'assigned_to' => ['sometimes', 'integer', 'exists:users,id'],
+            'assigned_to' => ['sometimes', 'integer', 'exists:users,id,is_active,1'],
             'done' => ['sometimes', 'boolean'],
         ]);
         abort_if(in_array($dueDate->kind, DueDate::FOLLOWED, true) && (isset($data['due_on']) || isset($data['done'])), 422,
@@ -82,7 +84,10 @@ class DueDateController extends Controller
     {
         $user = $request->user();
         $today = CarbonImmutable::today();
-        $reminders = $this->running()->where('assigned_to', $user->id)
+        $reminders = $this->running()
+            // Dates of someone who was switched off go to the admins, so that they never remind nobody.
+            ->where(fn ($q) => $q->where('assigned_to', $user->id)
+                ->when($user->isAdmin(), fn ($q) => $q->orWhereHas('person', fn ($q) => $q->where('is_active', false))))
             ->whereDate('due_on', '<=', $today->addDays(7))->orderBy('due_on')->get()
             ->map(fn (DueDate $d) => ['due_date' => $d->summary(), 'scheduled_for' => $d->reminderFor($today)])
             ->filter(fn (array $r) => $r['scheduled_for'] && ! DB::table('reminders')->where('due_date_id', $r['due_date']['id'])

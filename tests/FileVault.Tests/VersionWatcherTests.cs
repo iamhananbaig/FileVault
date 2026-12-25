@@ -35,9 +35,46 @@ public class VersionWatcherTests
         _vault.Write("Book1.xlsx", "150!");
         _vault.Registry.Before = _ => throw new ApiException(0, "down");
         await using var running = _vault.Watch();
-        await TestVault.Until(() => running.Item.Files is [{ State: WatchState.Retrying }], "a retry");
+        await TestVault.Until(() => running.Item.Files is [{ State: WatchState.Retrying }], "a retry"); // Not known on this PC, so perhaps never filed.
+        _vault.Probe.Open(book);
+        await TestVault.Until(() => running.Item.Files[0].State == WatchState.Open, "open");
+        _vault.Write("Book1.xlsx", "200!!");
+        _vault.Probe.Close(book);
+        await TestVault.Until(() => running.Item.Files[0].State == WatchState.Held, "the edit made here to be kept");
         _vault.Registry.Before = null;
         await TestVault.Until(() => _vault.History(book).Length == 2, "version 2");
+    }
+
+    [Fact]
+    public async Task Every_edit_closed_while_the_server_is_down_becomes_a_version_also_after_a_restart()
+    {
+        var book = _vault.Filed("Book1.xlsx", "first");
+        await using (var first = _vault.Watch())
+        {
+            await TestVault.Until(() => first.Item.Files is [{ State: WatchState.Closed, Version: 1 }], "the file");
+            _vault.Registry.Before = _ => throw new ApiException(401, "signed out");
+            foreach (var (text, count) in new[] { ("morning", 1), ("afternoon", 2) })
+            {
+                _vault.Probe.Open(book);
+                await TestVault.Until(() => first.Item.Files[0].State == WatchState.Open, "open");
+                _vault.Write("Book1.xlsx", text);
+                _vault.Probe.Close(book);
+                await TestVault.Until(() => Directory.Exists(Path.Combine(_vault.Paths.Queue, "Held"))
+                    && Directory.GetFiles(Path.Combine(_vault.Paths.Queue, "Held")).Length == count && first.Item.Files[0].State == WatchState.Held, "the kept edit");
+            }
+            Assert.Equal(1, first.Item.HeldCount);
+        }
+        // A new start reads what was kept from the disk.
+        var again = _vault.Again();
+        await using var second = again.Watch();
+        var asked = new List<StoredVersion>();
+        second.Item.Stored += asked.Add;
+        again.Registry.Before = null;
+        await TestVault.Until(() => second.Item.HeldCount == 0 && _vault.History(book).Length == 3, "both versions");
+        await TestVault.Until(() => second.Item.Files[0].State == WatchState.Closed, "closed");
+        Assert.Equal(["first", "morning", "afternoon"], _vault.History(book).Select(File.ReadAllText));
+        await TestVault.Until(() => asked.Count == 2, "both questions about what changed");
+        Assert.Equal([2, 3], asked.Select(a => a.Number));
     }
 
     [Theory]

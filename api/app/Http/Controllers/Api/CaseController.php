@@ -28,14 +28,14 @@ class CaseController extends Controller
         'tax_type' => ['nullable', 'string', 'max:100'],
         'tax_period' => ['nullable', 'string', 'max:100'],
         'reference_no' => ['nullable', 'string', 'max:100'],
-        'owner_id' => ['nullable', 'integer', 'exists:users,id'],
+        'owner_id' => ['nullable', 'integer', 'exists:users,id,is_active,1'],
     ];
 
     public const ROUND = [
         'notice_no' => ['nullable', 'string', 'max:100'],
         'received_on' => ['required', 'date_format:Y-m-d'],
         'due_on' => ['required', 'date_format:Y-m-d'],
-        'assigned_to' => ['nullable', 'integer', 'exists:users,id'],
+        'assigned_to' => ['nullable', 'integer', 'exists:users,id,is_active,1'],
     ];
 
     public function __construct(private readonly CaseService $cases) {}
@@ -123,14 +123,19 @@ class CaseController extends Controller
     {
         $rules = collect(self::DETAILS)->except('short_code')->map(fn ($r) => ['sometimes', ...$r])->all();
         $data = $request->validate($rules + ['closed' => ['sometimes', 'boolean']]);
-        if (array_key_exists('closed', $data)) {
-            $data['closed_at'] = $data['closed'] ? ($case->closed_at ?? now()) : null;
-            unset($data['closed']);
-        }
-        if (array_key_exists('owner_id', $data) && $data['owner_id'] === null) {
-            unset($data['owner_id']);
-        }
-        DB::transaction(fn () => Audit::update($case, $data, 'case.updated', "Changed case {$case->short_code}"));
+        $case = DB::transaction(function () use ($case, $data) {
+            $case = $this->cases->lock($case->id);
+            if (isset($data['owner_id'])) {
+                $this->cases->giveTo($case, $data['owner_id']);
+            }
+            if (isset($data['closed'])) {
+                $data['closed_at'] = $data['closed'] ? ($case->closed_at ?? now()) : null;
+            }
+            Audit::update($case, collect($data)->except('closed', 'owner_id')->all(), 'case.updated', "Changed case {$case->short_code}");
+            $this->cases->tellOriginal($case);
+
+            return $case;
+        }, 3);
 
         return $case->load('rounds', 'dueDates', 'owner')->summary();
     }
@@ -154,7 +159,7 @@ class CaseController extends Controller
             'label' => ['required', Rule::in(CaseFile::LABELS)],
         ]);
         DB::transaction(function () use ($case, $data, $request) {
-            [$case, $round] = $this->cases->resolve(['case_id' => $case->id, 'round_id' => $data['round_id'] ?? null, 'hearing_id' => $data['hearing_id'] ?? null], $request->user()->id);
+            [$case, $round] = $this->cases->resolve(['case_id' => $case->id, 'round_id' => $data['round_id'] ?? null, 'hearing_id' => $data['hearing_id'] ?? null, 'label' => $data['label']], $request->user()->id);
             foreach (Document::findMany($data['file_ids']) as $file) {
                 $this->cases->attach($case, $round, $file, $data['label']);
             }

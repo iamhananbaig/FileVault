@@ -3,7 +3,7 @@ using System.Threading.Channels;
 
 namespace FileVault.Core;
 
-public enum WatchState { Closed, Open, OpenElsewhere, Storing, Retrying, Missing, NotFiled }
+public enum WatchState { Closed, Open, OpenElsewhere, Storing, Retrying, Missing, NotFiled, Held }
 
 public sealed record WatchedFile(string Name, WatchState State, int Version);
 
@@ -18,6 +18,7 @@ public sealed class VersionWatcher(
     VaultPaths paths, GuardedWriter writer, IWorkbookProbe probe, Versioner versioner, VersionJournal journal, IVersionRegistry registry,
     TrialLogs logs, SemaphoreSlim transfer, EngineOptions options, Func<bool> anotherPcCollects, TimeProvider time)
 {
+    private static readonly TimeSpan LongestHeldWait = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ReportEvery = TimeSpan.FromMinutes(4);
 
     private sealed class Tracked(string path, CloseDetector detector)
@@ -39,6 +40,7 @@ public sealed class VersionWatcher(
     private readonly Dictionary<string, Tracked> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _touched = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _wake = new(0);
     private volatile bool _discoverNow = true;
     private Task _reporting = Task.CompletedTask;
     private string _reported = "";
@@ -55,14 +57,64 @@ public sealed class VersionWatcher(
     {
         get
         {
+            var held = versioner.HeldFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
             lock (_gate)
                 return _files.Values
-                    .Select(f => new WatchedFile(paths.Relative(f.Path), f.State, journal.Latest(f.Path)?.Number ?? 0))
+                    .Select(f => new WatchedFile(paths.Relative(f.Path), f.State == WatchState.Closed && held.Contains(paths.Relative(f.Path)) ? WatchState.Held : f.State, journal.Latest(f.Path)?.Number ?? 0))
                     .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
     }
 
-    public Task RunAsync(CancellationToken cancel) => Task.WhenAll(WatchAsync(cancel), StoreAsync(cancel));
+    /// <summary>How many files have edits that wait on this PC for the server.</summary>
+    public int HeldCount => versioner.HeldFiles.Count;
+
+    /// <summary>Tries the held edits now, for example after signing in.</summary>
+    public void WakeUp() => _wake.Release();
+
+    public async Task RunAsync(CancellationToken cancel)
+    {
+        versioner.HeldSettled += Settled;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        Task[] parts = [WatchAsync(stop.Token), StoreAsync(stop.Token), SendHeldAsync(stop.Token)];
+        try
+        {
+            // None of these end by themselves, so one that broke must show at once, not only when the others stop.
+            await await Task.WhenAny(parts);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await Task.WhenAll(parts).ContinueWith(_ => { }, TaskScheduler.Default);
+            versioner.HeldSettled -= Settled;
+        }
+
+        void Settled(HeldVersion held, ReservedVersion? version, string message)
+        {
+            logs.Note($"{held.File}: {message}");
+            if (version is not null && held.EditedHere) Stored?.Invoke(new StoredVersion(version.Id, Path.GetFileName(held.File), version.Number));
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Sends the edits that were kept on this PC, as soon as the server answers again.</summary>
+    private async Task SendHeldAsync(CancellationToken cancel)
+    {
+        var failures = 0;
+        while (true)
+        {
+            var failed = false;
+            foreach (var file in versioner.HeldFiles)
+            {
+                await transfer.WaitAsync(cancel);
+                try { await versioner.SendHeldAsync(file, cancel); }
+                catch (Exception error) when (Retry.IsTemporary(error) || error is ApiException) { failed = true; }
+                finally { transfer.Release(); }
+            }
+            failures = failed ? failures + 1 : 0;
+            var wait = failed ? Retry.Wait(options.FirstRetry, failures - 1) : options.Poll;
+            await _wake.WaitAsync(wait < LongestHeldWait ? wait : LongestHeldWait, cancel);
+        }
+    }
 
     private async Task WatchAsync(CancellationToken cancel)
     {
@@ -154,7 +206,8 @@ public sealed class VersionWatcher(
 
         foreach (var file in files)
         {
-            if (file.State == WatchState.Retrying)
+            // Someone who opens it here meanwhile must not lose that edit, so it is then followed as usual.
+            if (file.State == WatchState.Retrying && !openHere.Contains(file.Path))
             {
                 if (now >= file.RetryAt) Queue(file);
                 continue;
@@ -256,6 +309,9 @@ public sealed class VersionWatcher(
                     case VersionOutcome.Unchanged when file.OpenedHere:
                         logs.Note($"{name}: closed without a change, still version {result.Number}");
                         break;
+                    case VersionOutcome.Held:
+                        logs.Note($"{name}: the server cannot be reached, so this edit is kept on this PC and stored later");
+                        break;
                     case VersionOutcome.NotFiled:
                         logs.Note($"{name}: was put here without being filed, so it has no versions");
                         break;
@@ -265,7 +321,7 @@ public sealed class VersionWatcher(
                     file.OpenedHere = false;
                     _open.Save(new OpenRecord(name, false));
                 }
-                if (result.Outcome == VersionOutcome.Stored && result.Stamp.IsFreshAt(time.GetUtcNow().UtcDateTime))
+                if (result.Outcome is VersionOutcome.Stored or VersionOutcome.Held && result.Stamp.IsFreshAt(time.GetUtcNow().UtcDateTime))
                     file.DueAt = time.GetUtcNow() + FileStamp.Fresh; // Compare the content once more.
                 SetState(file, result.Outcome == VersionOutcome.NotFiled ? WatchState.NotFiled : WatchState.Closed);
             }

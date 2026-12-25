@@ -14,7 +14,7 @@ class Hearing extends Model
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'hearing_no' => 'integer', 'case_id' => 'integer', 'round_id' => 'integer', 'next_hearing_id' => 'integer'];
+        return ['starts_at' => 'datetime', 'result_at' => 'datetime', 'hearing_no' => 'integer', 'case_id' => 'integer', 'round_id' => 'integer', 'next_hearing_id' => 'integer'];
     }
 
     public function annexes(): HasMany

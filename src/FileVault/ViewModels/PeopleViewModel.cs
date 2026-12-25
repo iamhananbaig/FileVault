@@ -46,7 +46,12 @@ public partial class PeopleViewModel(ApiClient api) : ViewModelBase
     [ObservableProperty] public partial string Name { get; set; } = "";
     [ObservableProperty] public partial string Email { get; set; } = "";
     [ObservableProperty] public partial RoleRow? Role { get; set; }
-    [ObservableProperty] public partial bool IsActive { get; set; } = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AsksHandOver))] public partial bool IsActive { get; set; } = true;
+
+    /// <summary>Who takes over the cases and due dates of someone who is being switched off.</summary>
+    [ObservableProperty] public partial UserRow? HandOverTo { get; set; }
+    [ObservableProperty] public partial IReadOnlyList<UserRow> Others { get; set; } = [];
+    public bool AsksHandOver => SelectedUser is { Info.IsActive: true } && !IsActive;
     [ObservableProperty] public partial string Password { get; set; } = "";
 
     // The role being added or changed
@@ -70,6 +75,8 @@ public partial class PeopleViewModel(ApiClient api) : ViewModelBase
         Role = Roles.FirstOrDefault(r => r.Info.Id == value?.Info.RoleId);
         IsActive = value?.Info.IsActive ?? true;
         Password = "";
+        HandOverTo = null;
+        Others = Users.Where(u => u.Info.IsActive && u.Info.Id != UserId).ToList();
     }
 
     partial void OnSelectedRoleChanged(RoleRow? value)
@@ -118,7 +125,7 @@ public partial class PeopleViewModel(ApiClient api) : ViewModelBase
     private Task SaveUserAsync() => SaveAsync(IsNewUser ? $"{Name.Trim()} was added. They choose their own password when they first sign in." : "Saved.", async () =>
     {
         if (Role is null) throw new System.IO.InvalidDataException("Choose a role.");
-        if (UserId is { } id) await api.UpdateUserAsync(id, Name.Trim(), Role.Info.Id, IsActive, Password.Length == 0 ? null : Password, CancellationToken.None);
+        if (UserId is { } id) await api.UpdateUserAsync(id, Name.Trim(), Role.Info.Id, IsActive, Password.Length == 0 ? null : Password, AsksHandOver ? HandOverTo?.Info.Id : null, CancellationToken.None);
         else await api.AddUserAsync(Name.Trim(), Email.Trim(), Role.Info.Id, Password, CancellationToken.None);
         SelectedUser = null;
         OnSelectedUserChanged(null);

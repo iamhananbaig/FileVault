@@ -55,7 +55,8 @@ class CaseService
             return [$case, $this->open($case->hearings()->whereKey($link['hearing_id'])->first())];
         }
         $round = isset($link['round_id']) ? $case->rounds()->whereKey($link['round_id'])->first() : null;
-        if (isset($link['round_id'])) {
+        // The proof often arrives after the round was submitted.
+        if (isset($link['round_id']) && ! ($round?->submitted_on && ($link['label'] ?? null) === 'proof' && ! isset($link['annex_of']))) {
             $this->open($round);
         }
 
@@ -93,7 +94,10 @@ class CaseService
             $case = $this->lock($link->case_id);
             $link->refresh();
             $from = $this->place($link);
-            $to = $roundId ? $this->open($case->rounds()->whereKey($roundId)->first()) : null;
+            $to = $roundId ? $case->rounds()->whereKey($roundId)->first() : null;
+            if ($roundId && ! ($to?->submitted_on && $label === 'proof')) {
+                $this->open($to);
+            }
             $annexes = $from ? $from->annexes()->where('parent_file_id', $link->file_id) : null;
             if ($from?->submitted_on && ($from instanceof Hearing || $from->reply_file_id === $link->file_id || $annexes->exists())) {
                 throw new BusinessRuleException('This was submitted, so it cannot be moved.');
@@ -193,6 +197,7 @@ class CaseService
             $round->update(['submitted_on' => $submittedOn, 'reply_file_id' => $replyFileId, 'reply_version_id' => $versions[$replyFileId]]);
             $this->setFinal(Document::findOrFail($replyFileId), true, $userId);
             $case->update(['last_event' => CaseRecord::WAITING]);
+            $this->tellOriginal($case);
             DueDate::where('round_id', $round->id)->whereNull('done_at')->update(['done_at' => now()]);
             Audit::log('round.submitted', "Submitted {$case->short_code} round {$round->round_no}".($withoutProof ? ' without proof' : ''), $case);
 
@@ -257,10 +262,7 @@ class CaseService
             },
             'original_due_on' => $data['due_on'], 'due_on' => $data['due_on'], 'assigned_to' => $data['assigned_to'] ?? $case->owner_id,
         ]);
-        if ($case->closed_at) {
-            Audit::update($case, ['closed_at' => null], 'case.reopened', "A new round reopened {$case->short_code}");
-        }
-        $case->update(['last_event' => $kind === 'appeal' ? 'Appeal due' : CaseRecord::REPLY_DUE]);
+        $this->happened($case, $kind === 'appeal' ? 'Appeal due' : CaseRecord::REPLY_DUE);
         Audit::log('round.started', "Started {$case->short_code} round {$round->round_no}", $case);
 
         return $round;
@@ -300,8 +302,82 @@ class CaseService
         return $place;
     }
 
+    /**
+     * Something new in the matter sets the status (T8). It also reopens a closed case, because a closed
+     * case gives no reminders.
+     */
+    public function happened(CaseRecord $case, string $event): void
+    {
+        $this->reopen($case);
+        $case->update(['last_event' => $event]);
+        $this->tellOriginal($case);
+    }
+
+    public function reopen(CaseRecord $case): void
+    {
+        if ($case->closed_at) {
+            Audit::update($case, ['closed_at' => null], 'case.reopened', "Something new reopened {$case->short_code}");
+        }
+    }
+
+    /** The case an appeal came from is Under appeal only until that appeal has an order, or is closed. */
+    public function tellOriginal(CaseRecord $appeal): void
+    {
+        while ($appeal->parent_case_id) {
+            $original = CaseRecord::findOrFail($appeal->parent_case_id);
+            $latest = (int) CaseRecord::where('parent_case_id', $original->id)->max('id');
+            if ($latest !== $appeal->id || ! in_array($original->last_event, [CaseRecord::ORDER, CaseRecord::APPEALED], true)) {
+                return;
+            }
+            $original->update(['last_event' => $appeal->closed_at || $appeal->last_event === CaseRecord::ORDER ? CaseRecord::ORDER : CaseRecord::APPEALED]);
+            $appeal = $original;
+        }
+    }
+
+    /** Works out the status again, after a hearing or order that should not be there was removed. */
+    public function recountStatus(CaseRecord $case): void
+    {
+        $events = collect([[0, 0, 'Open']]);
+        foreach ($case->rounds()->get() as $round) {
+            $events->push([$round->created_at->timestamp, 1, $round->kind === 'appeal' ? 'Appeal due' : CaseRecord::REPLY_DUE]);
+            if ($round->submitted_on) {
+                $events->push([$round->updated_at->timestamp, 2, CaseRecord::WAITING]);
+            }
+        }
+        foreach ($case->hearings()->get() as $hearing) {
+            $events->push([$hearing->created_at->timestamp, 3, 'Hearing fixed']);
+            if (in_array($hearing->result, ['documents', 'awaited'], true)) {
+                $events->push([$hearing->result_at->timestamp, 4, $hearing->result === 'documents' ? CaseRecord::REPLY_DUE : CaseRecord::WAITING]);
+            }
+        }
+        foreach ($case->orders()->with('appeal')->get() as $order) {
+            $events->push([$order->created_at->timestamp, 5, CaseRecord::ORDER]);
+            if ($order->appeal) {
+                $events->push([$order->appeal->created_at->timestamp, 6, CaseRecord::APPEALED]);
+            }
+        }
+        $case->update(['last_event' => $events->sort()->last()[2]]);
+        $this->tellOriginal(CaseRecord::where('parent_case_id', $case->id)->latest('id')->first() ?? $case);
+    }
+
+    /** Someone else takes the case, with the dates the last owner still had in it. */
+    public function giveTo(CaseRecord $case, int $userId): void
+    {
+        DueDate::where('case_id', $case->id)->where('assigned_to', $case->owner_id)->whereNull('done_at')->update(['assigned_to' => $userId]);
+        Audit::update($case, ['owner_id' => $userId], 'case.given', "Gave {$case->short_code} to someone else");
+    }
+
+    /**
+     * Also locks the cases it came from, because an appeal can change them. Always from the appeal upwards,
+     * and before any plain read.
+     */
     public function lock(int $caseId): CaseRecord
     {
-        return CaseRecord::whereKey($caseId)->lockForUpdate()->firstOrFail();
+        $case = CaseRecord::whereKey($caseId)->lockForUpdate()->firstOrFail();
+        for ($parent = $case->parent_case_id; $parent;) {
+            $parent = CaseRecord::whereKey($parent)->lockForUpdate()->value('parent_case_id');
+        }
+
+        return $case;
     }
 }

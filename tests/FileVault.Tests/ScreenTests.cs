@@ -40,7 +40,10 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             main.AskRequested += ask => (popup = new FilingWindow(ask)).Show();
             window.Show();
             engine.Start();
+            var signInAsked = 0;
+            main.SignInNeeded += () => signInAsked++;
             await main.ConnectAsync();
+            Assert.Equal(1, signInAsked); // Also when it started hidden in the tray.
             Save(window, "1-sign-in");
             var setup = new MainWindow { DataContext = new MainViewModel(new FoldersViewModel(Path.Combine(_vault.Paths.Root, "New PC"))) };
             setup.Show();
@@ -191,9 +194,20 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await main.Departments.AddDepartmentCommand.ExecuteAsync(null);
             Assert.Equal(2, main.Departments.Departments.Count);
 
+            // The session ends by itself: here because the password was changed on another PC.
+            var otherPc = new ApiClient(new HttpClient(), new MemoryTokenStore());
+            await otherPc.LoginAsync(server.Url(), "admin@test.local", "password12", Guid.NewGuid(), default);
+            await otherPc.ChangePasswordAsync("password12", "password34", "password34", default);
+            await TestVault.Until(() => main.ShowSignIn && signInAsked == 2, "the question to sign in again");
+            Assert.Contains("has ended", main.SignIn.Error);
+            main.SignIn.Password = "password34";
+            await main.SignIn.SignInCommand.ExecuteAsync(null);
+            await TestVault.Until(() => main.IsReady, "the second sign-in");
+
             Assert.True(main.CanClose());
             await main.SignOutCommand.ExecuteAsync(null);
             await TestVault.Until(() => main.ShowSignIn, "sign-out");
+            Assert.Equal(2, signInAsked); // Signing out on purpose asks nothing.
             window.Close();
             await engine.DisposeAsync();
             return true;
@@ -379,6 +393,50 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
                 Assert.Equal(125000m, Order().Info.Amount);
                 Save(window, "9d-timeline");
 
+                // Typed wrongly: the order, and a hearing that never was.
+                cases.EditOrderCommand.Execute(Order());
+                Assert.Equal(("O-15", "125000", false), (cases.OrderNo, cases.Amount, cases.TakesFiles));
+                (cases.OrderNo, cases.Amount) = ("O-16", "");
+                Save(window, "9g-change-order");
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal(("O-16", null), (Order().Info.OrderNo, Order().Info.Amount));
+                cases.EditHearingCommand.Execute(Latest());
+                cases.Time = new TimeSpan(14, 0, 0);
+                Save(window, "9h-change-hearing");
+                await cases.SaveHearingDetailsCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal(14, Latest().Info.StartsAt.Hour);
+                cases.AskRemoveHearingCommand.Execute(Latest());
+                Save(window, "9i-remove");
+                await cases.ConfirmRemoveCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal((1, "Fixed"), (Latest().Info.HearingNo, Latest().Status));
+
+                // The round was submitted, and its proof can still be added.
+                Assert.True(cases.Rounds[0].CanAddProof);
+                cases.AddProofCommand.Execute(cases.Rounds[0]);
+                Assert.False(cases.ChoosesLabel);
+                cases.AddNewAnnexes([_vault.Download("Courier receipt.pdf", "late proof")]);
+                cases.AnnexType = cases.AnnexTypes.Single(t => t.Name == "Proof");
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                await TestVault.Until(() => cases.AnnexStatus is null && cases.Rounds[0].Files.Any(f => f.Name.Contains("Courier")), "the late proof");
+
+                // Closed, and then news: the case opens again and says so.
+                await cases.ToggleClosedCommand.ExecuteAsync(null);
+                Assert.True(cases.IsClosed);
+                cases.RecordResultCommand.Execute(Latest());
+                cases.Result = cases.Results[2];
+                await cases.SaveResultCommand.ExecuteAsync(null);
+                Assert.Equal("Result recorded. This opened the case again.", cases.Done);
+
+                await cases.GiveCaseCommand.ExecuteAsync(null);
+                Assert.NotEmpty(cases.People);
+                Save(window, "9j-hand-over");
+                await cases.SaveGiveCommand.ExecuteAsync(null);
+                Assert.EndsWith("takes over.", cases.Done);
+
                 cases.ChooseStepCommand.Execute(Order());
                 cases.Step = cases.Steps[1];
                 await cases.SaveStepCommand.ExecuteAsync(null);
@@ -442,6 +500,23 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
                 Assert.Null(people.Error);
                 people.SelectedUser = people.Users.Single(u => u.Info.Name == "Sana");
                 Assert.False(people.IsNewUser);
+                // Switching off someone who still has a case asks who takes it over.
+                var sana = people.SelectedUser.Info.Id;
+                var given = await engine.Api.AddCaseAsync(new NewCase("Old matter", "OLD-1", null, null, null, null), default);
+                await engine.Api.GiveCaseAsync(given, sana, default);
+                main.GoCommand.Execute(Page.People);
+                await TestVault.Until(() => !people.IsBusy && people.SelectedUser?.Info.Id == sana, "the page");
+                people.IsActive = false;
+                Assert.True(people.AsksHandOver);
+                await people.SaveUserCommand.ExecuteAsync(null);
+                Assert.Contains("1 case", people.Error);
+                people.HandOverTo = people.Others.Single(u => u.Info.Name == "Test Admin");
+                Save(window, "7a-hand-over");
+                await people.SaveUserCommand.ExecuteAsync(null);
+                Assert.Null(people.Error);
+                Assert.Equal("Test Admin", (await engine.Api.CaseAsync(given, default)).OwnerName);
+                Assert.False(people.Users.Single(u => u.Info.Id == sana).Info.IsActive);
+                await engine.Api.CloseCaseAsync(given, true, default);
                 people.SelectedRole = people.Roles.Single(r => r.Info.Name == "Staff");
                 Assert.Equal(5, people.RolePermissions.Count(p => p.IsOn));
                 people.SelectedRole = people.Roles.Single(r => r.Info.IsAdmin);

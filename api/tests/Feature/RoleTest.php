@@ -29,7 +29,7 @@ class RoleTest extends TestCase
             'cases.manage' => ['post', '/cases'],
             'departments.manage' => ['post', '/departments'],
             'users.manage' => ['get', '/users'],
-            'settings.manage' => ['get', '/settings'],
+            'settings.manage' => ['patch', '/settings'],
         ];
         foreach (array_keys($routes) as $held) {
             $token = $this->having([$held], "{$held}@test.local");

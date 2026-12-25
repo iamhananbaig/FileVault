@@ -38,7 +38,7 @@ public partial class App : Application
             try
             {
                 var paths = OperatingSystem.IsWindows() ? FolderSettings.Load(VaultPaths.OwnFolder) : null;
-                engine = OperatingSystem.IsWindows() && paths is not null ? CreateEngine(paths) : null;
+                engine = OperatingSystem.IsWindows() && paths is not null ? CreateEngine(paths, desktop.Args?.Contains(IStartup.SpeedTestArgument) == true) : null;
                 main = !OperatingSystem.IsWindows() ? new MainViewModel() : engine is null ? new MainViewModel(new FoldersViewModel(VaultPaths.OwnFolder)) : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -115,6 +115,12 @@ public partial class App : Application
         };
         tray.Menu = [open, quit];
         tray.Clicked += (_, _) => ShowWindow();
+        // Signed out, new versions only wait on this PC, so say so even when the window is hidden.
+        main.SignInNeeded += ShowWindow;
+        main.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(main.User)) tray.ToolTipText = main.User is null ? "Fincubed Vault: sign in to store new versions" : "Fincubed Vault";
+        };
         TrayIcon.SetIcons(this, [tray]);
         main.CloseConfirmed += Quit;
         main.RestartRequested += () =>
@@ -139,7 +145,8 @@ public partial class App : Application
         }
 
         // An unfinished copy is never counted as a version, so it is safe not to wait for long.
-        desktop.Exit += (_, _) => engine.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+        // On another thread, because this one is blocked until it ends.
+        desktop.Exit += (_, _) => System.Threading.Tasks.Task.Run(() => engine.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(5));
 
         engine.Start();
         _ = main.ConnectAsync();
@@ -157,11 +164,11 @@ public partial class App : Application
 
     /// <summary>The one place that joins the screens to the Windows-only project.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static VaultEngine CreateEngine(VaultPaths paths)
+    private static VaultEngine CreateEngine(VaultPaths paths, bool measure)
     {
         var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }; // ApiClient sets its own limits.
         return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(), new ShellFileOpener(),
-            writer => [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],
+            writer => !measure ? [] : [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],
             new EngineOptions(), TimeProvider.System);
     }
 }

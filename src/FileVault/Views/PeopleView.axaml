@@ -34,6 +34,10 @@
                     <StackPanel><TextBlock Classes="label" Text="Email" /><TextBox Text="{Binding Email}" IsEnabled="{Binding IsNewUser}" AutomationProperties.Name="Email" /></StackPanel>
                     <StackPanel><TextBlock Classes="label" Text="{Binding PasswordHint}" /><TextBox Text="{Binding Password}" PlaceholderText="At least 10 characters, with letters and numbers" AutomationProperties.Name="{Binding PasswordHint}" /></StackPanel>
                     <CheckBox Content="Can sign in" IsChecked="{Binding IsActive}" IsVisible="{Binding !IsNewUser}" IsEnabled="{Binding !IsSelf}" />
+                    <StackPanel IsVisible="{Binding AsksHandOver}">
+                        <TextBlock Classes="label" Text="Who takes over their cases and due dates?" />
+                        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Others}" SelectedItem="{Binding HandOverTo}" PlaceholderText="Choose a person" AutomationProperties.Name="Who takes over"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:UserRow"><TextBlock Text="{Binding Info.Name}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                    </StackPanel>
                     <Button Classes="accent" Content="Save person" Command="{Binding SaveUserCommand}" />
                 </StackPanel>
             </Border>

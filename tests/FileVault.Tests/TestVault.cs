@@ -20,10 +20,16 @@ public sealed class TestVault
         CollectLate = TimeSpan.FromMilliseconds(200),
     };
 
-    public TestVault()
+    public TestVault() : this(new VaultPaths(Path.Combine(VaultPaths.TestFolder, "_Tests", $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..24])), new(), new())
     {
-        var folder = Path.Combine(VaultPaths.TestFolder, "_Tests", $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..24]);
-        Paths = new VaultPaths(folder);
+    }
+
+    /// <summary>The same folder and server after the app was started again.</summary>
+    public TestVault Again() => new(Paths, Registry, Probe);
+
+    private TestVault(VaultPaths paths, FakeRegistry registry, TestProbe probe)
+    {
+        (Paths, Registry, Probe) = (paths, registry, probe);
         Directory.CreateDirectory(Paths.Vault);
         Directory.CreateDirectory(Paths.Downloads);
         Writer = new GuardedWriter(Paths);
@@ -35,10 +41,10 @@ public sealed class TestVault
     public VaultPaths Paths { get; }
     public GuardedWriter Writer { get; }
     public VersionJournal Journal { get; }
-    public FakeRegistry Registry { get; } = new();
+    public FakeRegistry Registry { get; }
     public Versioner Versioner { get; }
     public TrialLogs Logs { get; }
-    public TestProbe Probe { get; } = new();
+    public TestProbe Probe { get; }
     public TestOpener Opener { get; } = new();
 
     /// <summary>Writes a file straight into the vault folder.</summary>

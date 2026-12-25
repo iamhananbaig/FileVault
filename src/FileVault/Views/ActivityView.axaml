@@ -27,7 +27,7 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Speeds" />
                 <Panel>
-                    <TextBlock Classes="empty" Text="Speeds are measured every hour." IsVisible="{Binding !Speeds.Count}" />
+                    <TextBlock Classes="empty" Text="Measured only when started with --speed-test." IsVisible="{Binding !Speeds.Count}" />
                     <ListBox ItemsSource="{Binding Speeds}"><ListBox.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="quiet wrap" Text="{Binding}" /></DataTemplate></ListBox.ItemTemplate></ListBox>
                 </Panel>
             </DockPanel>

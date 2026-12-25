@@ -17,21 +17,14 @@ On 2026-12-25 the user went to sleep and said: keep working, don't wait for inpu
 
 - Phase 7, hearings, orders, appeals and stays, and annexes in batch. The spec's three phase 7 tests are in `HearingTest.php`, and `ScreenTests` goes through them on the screens.
 
-## Open findings from the review of 2026-12-25
+## Review of 2026-12-25
 
-Each was confirmed by running or reading the code. None is fixed yet: the user was asked first.
+All 12 findings are fixed, each with a test except the speed test switch and the time that Quit takes. Rules to keep:
 
-1. Edits closed while the server cannot be reached, or while signed out: only the last one becomes a version. `Versioner` asks the server before it copies.
-2. When the session ends while the app is in the tray, nothing tells the user, and versions stop until someone signs in. The same at a start with `--tray`.
-3. Due dates of a switched-off person remind nobody, and the app cannot give a date or case to someone else.
-4. A hearing result or an order recorded in a closed case leaves it closed, so its new dates never remind.
-5. The trial's speed tests run in normal use: a hidden Excel and about 19 MB written to the vault, at the start and every hour, on every PC.
-6. An order or hearing date typed wrongly cannot be corrected or removed, and sending one twice makes two.
-7. Proof that arrives after submitting cannot go into that round.
-8. The nightly backup runs only while someone with `settings.manage` is signed in on the backup PC.
-9. A lost reply to a token refresh signs the user out.
-10. A file queued by one user fails if another user signs in before it is filed.
-11. The original case stays "Under appeal" after its appeal is decided and closed.
+- An edit closed while the server is away is copied to `Queue\Held` and becomes a version later (`Versioner.SendHeldAsync`).
+- News in a closed case reopens it (`CaseService::happened`). Lock a case only through `CaseService::lock`, which also locks the cases it came from.
+- Someone with cases or due dates cannot be switched off without naming who takes over.
+- The speed tests run only with `--speed-test`.
 
 ## Run it on this PC
 

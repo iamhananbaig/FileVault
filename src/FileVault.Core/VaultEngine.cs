@@ -69,6 +69,7 @@ public sealed class VaultEngine : IAsyncDisposable
         api.Changed += () =>
         {
             Queue.WakeUp();
+            Versions.WakeUp();
             Backup.WakeUp();
         };
     }

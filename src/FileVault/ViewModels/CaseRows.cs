@@ -52,6 +52,7 @@ public sealed record DueRow(DueDateInfo Info, CasesViewModel Owner)
     public string? Extended => Info.OriginalDueOn == Info.DueOn ? null : $"Was {Info.OriginalDueOn:d MMM yyyy}. {Info.ChangeReason}";
     /// <summary>A hearing ends by its result, and an order by its next step.</summary>
     public bool CanChange => !Info.IsDone && Owner.CanManage && Info.Kind is not ("hearing" or "next step");
+    public bool CanGive => !Info.IsDone && Owner.CanManage;
     public bool HasCase => Info.CaseId is not null;
 }
 
@@ -90,6 +91,8 @@ public sealed record RoundRow(RoundInfo Info, DueRow? Due, bool CanManage, bool 
     public IReadOnlyList<CaseFileInfo> Replies => Info.Files.Where(f => f.Label is "reply" or "appeal").ToList();
     public bool HasReply => Replies.Count > 0;
     public bool CanAdd => CanManage && IsOpen;
+    /// <summary>Proof often arrives after the round was submitted. Nothing else can be added then.</summary>
+    public bool CanAddProof => CanManage && !IsOpen;
     public bool CanSubmit => MaySubmit && IsOpen && HasReply;
 }
 
@@ -138,6 +141,7 @@ public sealed record HearingRow(HearingInfo Info, bool CanManage, bool MaySubmit
     public string? Papers => Info.SubmittedOn is { } date ? $"Papers submitted {date:d MMM yyyy}" : null;
     public IReadOnlyList<CaseFileRow> Files => Info.Files.Select(f => new CaseFileRow(f, Place, f.SubmittedVersion, CanManage, Owner)).ToList();
     public bool CanRecord => CanManage && Info.Result is null;
+    public bool CanRemove => CanManage && Info.Result != "adjourned" && Info.Files.Count == 0;
     public bool CanAdd => CanManage && Info.SubmittedOn is null;
     public bool CanSubmit => MaySubmit && Info.SubmittedOn is null && Info.Files.Count > 0;
 }
@@ -153,6 +157,7 @@ public sealed record OrderRow(OrderInfo Info, CaseFileInfo? File, bool CanManage
     public bool HasFile => File is not null;
     public bool HasAppeal => Info.AppealCaseId is not null;
     public bool CanChoose => CanManage && !HasAppeal && (Info.NeedsNextStep || Info.NextStep is not null);
+    public bool CanRemove => CanManage && !HasAppeal;
     public bool CanAppeal => CanManage && !HasAppeal && Info.Result != "for us";
 
     public static string Name(string result) => result switch { "for us" => "For us", "partly" => "Partly for us", "against us" => "Against us", _ => "Sent back" };

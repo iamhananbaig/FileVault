@@ -34,9 +34,30 @@ class AuthTest extends TestCase
         $first = $this->login('admin@test.local')->json('refresh_token');
         $second = $this->refreshWith($first)->assertOk()->json('refresh_token');
         $this->assertNotSame($first, $second);
+        $this->travel(11)->minutes();
         $this->refreshWith($first)->assertUnauthorized();
         $this->refreshWith($second)->assertUnauthorized();
         $this->assertTrue(AuditLog::where('action', 'auth.refresh-reuse')->exists());
+    }
+
+    public function test_a_lost_reply_does_not_sign_out_but_only_once_an_hour(): void
+    {
+        $first = $this->login('admin@test.local')->json('refresh_token');
+        $lost = $this->refreshWith($first)->assertOk()->json('refresh_token');
+        $again = $this->refreshWith($first)->assertOk()->json('refresh_token');
+        $next = $this->refreshWith($again)->assertOk()->json('refresh_token');
+        // The token from the lost reply turning up means that someone copied one.
+        $this->refreshWith($lost)->assertUnauthorized();
+        $this->refreshWith($next)->assertUnauthorized();
+    }
+
+    public function test_a_token_whose_replacement_was_used_is_never_accepted_again(): void
+    {
+        $first = $this->login('admin@test.local')->json('refresh_token');
+        $second = $this->refreshWith($first)->json('refresh_token');
+        $third = $this->refreshWith($second)->json('refresh_token');
+        $this->refreshWith($first)->assertUnauthorized();
+        $this->refreshWith($third)->assertUnauthorized();
     }
 
     public function test_a_wrong_password_is_refused_logged_and_limited(): void
@@ -93,7 +114,7 @@ class AuthTest extends TestCase
     {
         $this->makeUser('s@test.local');
         $token = $this->login('s@test.local')->json('access_token');
-        foreach (['users', 'devices', 'settings'] as $uri) {
+        foreach (['users', 'devices'] as $uri) {
             $this->as($token)->getJson("/api/v1/{$uri}")->assertForbidden();
         }
         foreach (['users', 'departments', 'document-types', 'backups'] as $uri) {

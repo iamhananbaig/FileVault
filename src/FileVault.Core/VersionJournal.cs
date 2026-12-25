@@ -20,6 +20,6 @@ public sealed class VersionJournal(VaultPaths paths, GuardedWriter writer, TimeP
 
     public JournalEntry? Latest(string workbook) => _records.Find(paths.Relative(workbook));
 
-    public void Add(string workbook, int number, string sha256, FileStamp stamp) =>
-        _records.Save(new JournalEntry(paths.Relative(workbook), number, sha256, stamp.Size, stamp.ModifiedUtc, time.GetUtcNow().UtcDateTime));
+    public void Add(string workbook, int number, string sha256, FileStamp stamp, DateTimeOffset? at = null) =>
+        _records.Save(new JournalEntry(paths.Relative(workbook), number, sha256, stamp.Size, stamp.ModifiedUtc, (at ?? time.GetUtcNow()).UtcDateTime));
 }

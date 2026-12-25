@@ -29,7 +29,7 @@ public static class BackupSchedule
     }
 }
 
-/// <summary>On the chosen PC, carries Laravel's encrypted nightly backup to Samba.</summary>
+/// <summary>On the chosen PC, whoever is signed in there, carries Laravel's encrypted nightly backup to Samba.</summary>
 public sealed class BackupRunner(
     VaultPaths paths, GuardedWriter writer, ApiClient api, TrialLogs logs, SemaphoreSlim transfer, IPowerGuard? power, TimeProvider time)
 {
@@ -39,7 +39,7 @@ public sealed class BackupRunner(
 
     public event Action? Changed;
 
-    /// <summary>A line for admins about the last good backup. Null for staff, or before the first check.</summary>
+    /// <summary>A line about the last good backup, for people who manage settings and on the backup PC itself. Null elsewhere, or before the first check.</summary>
     public string? Status { get; private set; }
 
     public bool IsLate { get; private set; }
@@ -57,7 +57,7 @@ public sealed class BackupRunner(
             var wait = CheckEvery;
             try
             {
-                if (api.User is { MustChangePassword: false } user && user.Can(Permissions.ManageSettings)) await CheckAsync(cancel);
+                if (api.User is { MustChangePassword: false } user) await CheckAsync(user.Can(Permissions.ManageSettings), cancel);
                 else SetStatus(null, false);
                 failures = 0;
             }
@@ -70,18 +70,20 @@ public sealed class BackupRunner(
         }
     }
 
-    private async Task CheckAsync(CancellationToken cancel)
+    private async Task CheckAsync(bool isManager, CancellationToken cancel)
     {
         var settings = await api.SettingsAsync(cancel);
         ChosenElsewhere = settings.BackupDeviceId is not null && settings.BackupDeviceId != api.DeviceId;
         var now = time.GetLocalNow().DateTime;
         var last = settings.LastBackupAt is { } at ? TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).DateTime : (DateTime?)null;
-        SetStatus(settings.BackupDeviceId is null ? "Choose the PC that makes the nightly backup."
+        var isHere = settings.BackupDeviceId is not null && !ChosenElsewhere;
+        if (!isManager && !isHere) SetStatus(null, false);
+        else SetStatus(settings.BackupDeviceId is null ? "Choose the PC that makes the nightly backup."
             : last is null ? "No backup has been stored yet." : $"Last good backup: {last:d MMM yyyy, HH:mm}",
             BackupSchedule.IsLate(last, now));
 
         var due = BackupSchedule.LastDue(now, TimeOnly.Parse(settings.BackupTime, CultureInfo.InvariantCulture));
-        if (settings.BackupDeviceId is null || settings.BackupDeviceId != api.DeviceId || last >= due) return;
+        if (!isHere || last >= due) return;
 
         using var awake = power?.StayAwake();
         await transfer.WaitAsync(cancel);

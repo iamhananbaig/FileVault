@@ -250,6 +250,11 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     public Task CloseCaseAsync(long id, bool closed, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Patch, $"cases/{id}", new { closed }, cancel);
 
+    /// <summary>Also gives them the dates the last owner still had in it.</summary>
+    public Task GiveCaseAsync(long id, long personId, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"cases/{id}", new { owner_id = personId }, cancel);
+
+    public Task GiveDueDateAsync(long id, long personId, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"due-dates/{id}", new { assigned_to = personId }, cancel);
+
     public Task AddCaseFilesAsync(long caseId, long? roundId, long? hearingId, string label, IReadOnlyList<long> files, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/files", new { round_id = roundId, hearing_id = hearingId, label, file_ids = files }, cancel);
 
@@ -277,9 +282,21 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
 
     public Task AddHearingAsync(long caseId, NewHearing hearing, CancellationToken cancel) => SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/hearings", hearing, cancel);
 
-    /// <summary>The date cannot be corrected here, because it moves only by an adjournment.</summary>
-    public Task UpdateHearingAsync(long id, string? place, string? officer, string? attendees, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Patch, $"hearings/{id}", new Dictionary<string, object?> { ["place"] = place, ["officer"] = officer, ["attendees"] = attendees }, cancel);
+    /// <summary>Corrects a mistake. Null for the date leaves it as it is. A date that was really moved is an adjournment.</summary>
+    public Task UpdateHearingAsync(long id, string? startsAt, string? place, string? officer, string? attendees, CancellationToken cancel)
+    {
+        var body = new Dictionary<string, object?> { ["place"] = place, ["officer"] = officer, ["attendees"] = attendees };
+        if (startsAt is not null) body["starts_at"] = startsAt;
+        return SendAsync<object>(HttpMethod.Patch, $"hearings/{id}", body, cancel);
+    }
+
+    public Task RemoveHearingAsync(long id, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"hearings/{id}", null, cancel);
+
+    /// <summary>The order's file and a round it started are not changed here.</summary>
+    public Task UpdateOrderAsync(long id, NewOrder order, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"orders/{id}",
+        new Dictionary<string, object?> { ["order_no"] = order.OrderNo, ["order_date"] = order.OrderDate, ["received_on"] = order.ReceivedOn, ["result"] = order.Result, ["amount"] = order.Amount }, cancel);
+
+    public Task RemoveOrderAsync(long id, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"orders/{id}", null, cancel);
 
     public Task SetHearingResultAsync(long id, string result, string? notes, string? nextStartsAt, DateOnly? documentsDueOn, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Post, $"hearings/{id}/result", new { result, notes, next_starts_at = nextStartsAt, documents_due_on = documentsDueOn }, cancel);
@@ -320,8 +337,9 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         SendAsync<object>(HttpMethod.Post, "users", new { name, email, role_id = roleId, password }, cancel);
 
     /// <summary>A null password leaves it as it is. A new one is temporary: the user must set their own.</summary>
-    public Task UpdateUserAsync(long id, string name, long roleId, bool isActive, string? password, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Patch, $"users/{id}", new { name, role_id = roleId, is_active = isActive, password }, cancel);
+    /// <param name="handOverTo">Who takes over the cases and due dates of someone who is switched off.</param>
+    public Task UpdateUserAsync(long id, string name, long roleId, bool isActive, string? password, long? handOverTo, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"users/{id}", new { name, role_id = roleId, is_active = isActive, password, hand_over_to = handOverTo }, cancel);
 
     public async Task<RolesInfo> RolesAsync(CancellationToken cancel) => (await SendAsync<RolesInfo>(HttpMethod.Get, "roles", null, cancel))!;
 

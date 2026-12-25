@@ -42,6 +42,8 @@ public partial class FilesViewModel : ViewModelBase
     private readonly VaultEngine _engine;
     private readonly DepartmentsViewModel _departments;
     private int _searchNumber;
+    private int _loadNumber;
+    private Task _latestLoad = Task.CompletedTask;
     private bool _reloading;
 
     public FilesViewModel(VaultEngine engine, DepartmentsViewModel departments) => (_engine, _departments) = (engine, departments);
@@ -179,18 +181,27 @@ public partial class FilesViewModel : ViewModelBase
         RestoreQuestion = null;
     }
 
-    /// <summary>Loads the lists again, keeping the selection. Problems are shown, but never stop anything.</summary>
-    public async Task LoadAsync()
+    /// <summary>
+    /// Loads the lists again, keeping the selection. Problems are shown, but never stop anything. When a newer
+    /// load starts meanwhile, this one waits for it, so the screen is up to date whenever this ends.
+    /// </summary>
+    public Task LoadAsync() => _latestLoad = LoadListsAsync();
+
+    private async Task LoadListsAsync()
     {
         try
         {
-            var number = ++_searchNumber;
+            var number = ++_loadNumber;
             var files = await _engine.Api.FilesAsync(new FileQuery(Search, DepartmentId: DepartmentFilter?.Id, TypeId: TypeFilter?.Id,
                 From: FromDate is { } from ? DateOnly.FromDateTime(from) : null, To: ToDate is { } to ? DateOnly.FromDateTime(to) : null), CancellationToken.None);
             var missing = await _engine.Api.FilesAsync(new FileQuery(MissingOnly: true), CancellationToken.None);
             var recent = await _engine.Api.FilesAsync(new FileQuery(List: "recent"), CancellationToken.None);
             var favourites = await _engine.Api.FilesAsync(new FileQuery(List: "favourites"), CancellationToken.None);
-            if (number != _searchNumber) return; // A newer search is on its way.
+            if (number != _loadNumber)
+            {
+                await _latestLoad;
+                return;
+            }
             MissingText = missing.Count == 0 ? null
                 : $"Missing from the vault: {string.Join(", ", missing.Take(3).Select(f => Path.GetFileName(f.RelativePath)))}{(missing.Count > 3 ? $" and {missing.Count - 3} more" : "")}. Restore the last version to bring a file back.";
 

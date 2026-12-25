@@ -132,12 +132,13 @@ public partial class FilingViewModel : ViewModelBase
         // A notice could be either, so the user must say. The others nearly always belong to a case.
         IsExistingCase = AsksForCase && !IsNotice;
         IsNoCase = false;
+        OnCaseChanged(Case); // Which rounds can take it depends on the type.
     }
 
     partial void OnCaseChanged(CaseChoice? value)
     {
         // Newest first, so this suggests the latest open round.
-        Rounds = [.. value?.Info.Rounds.Where(r => !r.IsSubmitted).Select(r => new RoundChoice(r.Id, $"Round {r.RoundNo}")) ?? [], new RoundChoice(null, "No round")];
+        Rounds = [.. value?.Info.Rounds.Where(r => !r.IsSubmitted || Label == "proof").Select(r => new RoundChoice(r.Id, $"Round {r.RoundNo}{(r.IsSubmitted ? ", submitted" : "")}")) ?? [], new RoundChoice(null, "No round")];
         // An order or stay belongs to the case as a whole.
         Round = value is null ? null : Label is "order" or "stay" ? Rounds[^1] : Rounds[0];
     }

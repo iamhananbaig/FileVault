@@ -239,6 +239,7 @@ public sealed class HistoryService(
         }
         if (IsInUse(main)) throw new FileInUseException("The file is open in Excel. Close it first.");
         var result = await versioner.StoreAsync(main, cancel);
+        if (result.Outcome == VersionOutcome.Held) throw new IOException("The server cannot be reached now. The latest edit is kept on this PC. Try again later.");
         return result.Outcome == VersionOutcome.NotFiled ? throw new IOException("Laravel does not know this file.") : result.Stamp;
     }
 

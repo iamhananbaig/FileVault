@@ -52,6 +52,10 @@ public sealed class VaultPaths
     public string DraftRecord => Path.Combine(Queue, "drafts.jsonl");
     public string ReplacementRecord => Path.Combine(Queue, "replacements.jsonl");
 
+    /// <summary>Edits closed while the server could not be reached. Each becomes a version later.</summary>
+    public string HeldRecord => Path.Combine(Queue, "held.jsonl");
+    public string HeldFile(HeldVersion held) => Path.Combine(Queue, "Held", held.Key + Path.GetExtension(held.File));
+
     /// <summary>Read-only copies of old versions that someone opened to look at.</summary>
     public string Opened => Path.Combine(Root, "Opened");
     public string SettingsRecord => Path.Combine(Queue, "settings.jsonl");

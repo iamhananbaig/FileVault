@@ -38,7 +38,7 @@ class FilingService
 
             // Checked after the lock, so a retry that overlaps the first request sees its result.
             if ($existing = Document::where('request_key', $data['request_key'])->first()) {
-                return $this->own($existing, $existing->created_by, $userId);
+                return $existing; // Even for someone else who signed in on that PC since. Only that PC knows the key.
             }
             if (! $department->is_active || ! $type->is_active) {
                 throw new BusinessRuleException('This department or type is switched off.');

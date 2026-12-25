@@ -36,12 +36,13 @@ class FilingTest extends TestCase
         $this->assertSame(2, $next()->assertOk()->json('version_no'));
     }
 
-    public function test_a_key_cannot_be_used_by_someone_else(): void
+    public function test_a_key_gives_the_same_file_whoever_asks(): void
     {
         $key = (string) Str::uuid();
         $this->reserve(['request_key' => $key]);
         $this->makeUser('s@test.local');
-        $this->reserve(['request_key' => $key], $this->login('s@test.local')->json('access_token'))->assertUnprocessable();
+        $this->reserve(['request_key' => $key], $this->login('s@test.local')->json('access_token'))->assertOk();
+        $this->assertDatabaseCount('files', 1);
     }
 
     public function test_a_file_appears_only_after_it_is_confirmed(): void

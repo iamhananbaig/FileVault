@@ -33,4 +33,4 @@ Both users run Fincubed Vault on real work before anyone else joins. "Proven" me
 | Notice, reply, proof, then a second round | Proven |
 | Drag from classic and new Outlook | **By hand.** Only proven with stand-in data |
 
-Also run the phase 1 trial on the real share first: record its speed at different hours, and go on only if versions are reliable at slow times.
+Also run the phase 1 trial on the real share first: start the app with `--speed-test` to record its speed at different hours, and go on only if versions are reliable at slow times.
