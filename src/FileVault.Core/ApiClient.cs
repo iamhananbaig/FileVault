@@ -81,7 +81,8 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         if (!Uri.TryCreate(address.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var uri)
             || !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
             throw new ApiException(422, "Enter the server address, starting with https://");
-        return uri;
+        // Windows tries IPv6 first for this name, which costs two seconds a connection when the server only has IPv4.
+        return uri.Host == "localhost" ? new UriBuilder(uri) { Host = "127.0.0.1" }.Uri : uri;
     }
 
     public async Task LoginAsync(string server, string email, string password, Guid device, CancellationToken cancel)

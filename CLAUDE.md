@@ -6,7 +6,7 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 ## Current scope
 
 **Phases 1 (trial), 2 (filing), 3 (versions), 4 (daily use) and 5 (cases) are built, with users and roles.**
-Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker and MySQL tests (to be done on Linux). Both must pass before any real use.
+Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker tests (to be done on Linux). MySQL is tested on this PC. Both must pass before any real use.
 Do not build phase 7 (hearings and appeals) until the pilot, phase 6, has been done.
 
 ## File safety: these rules come first
@@ -55,4 +55,4 @@ These rules are about the app and its tests. Source code and build output stay i
 - Tests without Excel: `dotnet test --filter "Needs!=Excel"`
 - Tests marked `Needs=Excel` start the real Excel. The speed test needs Excel to be closed.
 - Tests marked `Needs=Api` start the real API on this PC. They need PHP (Herd, or set `PHP_EXE`) and `composer install` in `api/`.
-- API tests: `php vendor/bin/phpunit` in `api/`. Format with `php vendor/bin/pint`.
+- API tests: `php vendor/bin/phpunit` in `api/`. On MySQL, set `DB_CONNECTION=mysql DB_DATABASE=filevault_test` first. Never name `filevault` there: the tests empty the database. Format with `php vendor/bin/pint`.

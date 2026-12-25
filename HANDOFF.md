@@ -1,6 +1,6 @@
 # Hand-off
 
-**Status: IN PROGRESS** (change to DONE when the Next list is finished)
+**Status: DONE** (phases 1 to 5, roles, new screens, MySQL on this PC)
 
 On 2026-12-25 the user went to sleep and said: keep working, don't wait for input, watch token usage, write a hand-off before running out, and continue after the limit resets.
 
@@ -12,13 +12,25 @@ On 2026-12-25 the user went to sleep and said: keep working, don't wait for inpu
 - Phase 5, cases, with roles and permissions, and the new screens with light and dark mode. The UI UX and superpowers skills are installed.
 - MySQL 8.0 on this PC: databases `filevault` and `filevault_test`, settings in `api/.env` (git-ignored). Every API test passed on it.
 
+- Checked on MySQL: 240 requests from four servers at once gave no repeated name, file or round number.
+- The real app was run against the real API on MySQL: sign-in, forced new password, department and types, filing a workbook, and version 2 after an edit in Excel.
+
+## Run it on this PC
+
+1. In `api/`: `php artisan serve` (needs the MySQL80 service).
+2. In the main folder: `dotnet run --project src/FileVault`.
+3. The server address is localhost, port 8000. To add or reset an admin: `php artisan app:create-admin <email>` in `api/`.
+
 ## Next
 
-1. Check on MySQL that simultaneous filings never get the same name or number.
-2. Run the API on this PC and sign in with the real app.
-3. Set Status to DONE and write a summary for the user.
+The user tries it out, then the tests listed under Waiting. Phase 6 is the pilot.
 
-Commit each phase to `master` once every test passes.
+## Known gaps
+
+- A new annex must first be filed, then added to the reply from the vault.
+- Real Outlook was never tried. Drag was tested with stand-in data.
+- `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.
+- No backup key is set, so the nightly backup cannot run yet: `php artisan backup:keygen`.
 
 ## Limits
 
@@ -34,5 +46,5 @@ Commit each phase to `master` once every test passes.
 
 ## Waiting for the user
 
-- Docker and MySQL tests on Linux, and the phase 1 trial on the real Samba share. Both come before any real use.
+- Docker tests on Linux, and the phase 1 trial on the real Samba share. Both come before any real use.
 - Classic or new Outlook?
