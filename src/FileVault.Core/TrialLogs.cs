@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace FileVault.Core;
 
-/// <summary>Keeps recent entries for the screen and adds every entry to a file in _Trial.</summary>
+/// <summary>Keeps recent entries for the screen and adds every entry to a file in Records.</summary>
 public sealed class TrialLog(GuardedWriter writer, string path, string? header = null)
 {
     private const int Shown = 200;

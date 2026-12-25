@@ -42,6 +42,10 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             engine.Start();
             await main.ConnectAsync();
             Save(window, "1-sign-in");
+            var setup = new MainWindow { DataContext = new MainViewModel(new FoldersViewModel(Path.Combine(_vault.Paths.Root, "New PC"))) };
+            setup.Show();
+            Save(setup, "0-setup");
+            setup.Close();
 
             main.SignIn!.Server = "http://not-local";
             await main.SignIn.SignInCommand.ExecuteAsync(null);
@@ -152,7 +156,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             folders.SaveCommand.Execute(null);
             Assert.Null(folders.Error);
             Assert.Equal(1, restarts);
-            Assert.Equal(3, FolderSettings.Load(_vault.Paths.Root).WatchFolders.Count);
+            Assert.Equal(3, FolderSettings.Load(_vault.Paths.Root)!.WatchFolders.Count);
             await ManagePeopleAsync();
             files.Selected = files.Files.Single(f => f.Name.Contains("PRA-Notice"));
             await TestVault.Until(() => files.Versions.Count > 0, "its versions");

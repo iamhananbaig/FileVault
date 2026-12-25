@@ -27,7 +27,7 @@ The user tries it out, then follows `PILOT.md` (phase 6). Folders and starting w
 
 ## Known gaps
 
-- The app's own records folder is still `D:\samba`. The second pilot PC needs another place (see `PILOT.md`).
+- This PC's records were copied from `D:\samba\_TestPC` and `D:\samba\_Trial` to `%LOCALAPPDATA%\FileVault` on 2026-12-25. The old copies are no longer used, and were left for the user to delete.
 - A new annex must first be filed, then added to the reply from the vault.
 - Real Outlook was never tried. Drag was tested with stand-in data.
 - `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.

@@ -3,8 +3,11 @@ namespace FileVault.Core;
 /// <summary>Knows where everything lives inside the vault folder.</summary>
 public sealed class VaultPaths
 {
-    /// <summary>Holds File Vault's own records on this PC, and the folders used until others are chosen in Settings.</summary>
+    /// <summary>Only for development and tests. It stands in for the Samba share and for Downloads and Desktop.</summary>
     public const string TestFolder = @"D:\samba";
+
+    /// <summary>File Vault's own folder: its records, waiting files, Recovery and opened copies. Private to this Windows user.</summary>
+    public static string OwnFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FileVault");
 
     public const string HistoryName = "_History";
     public const string TrialName = "_Trial";
@@ -20,7 +23,7 @@ public sealed class VaultPaths
         IsStandard = folders is null;
     }
 
-    /// <summary>True until someone chooses folders in Settings.</summary>
+    /// <summary>True only in tests, where the vault and watched folders are inside the own folder.</summary>
     public bool IsStandard { get; }
 
     /// <summary>New files here are asked about.</summary>
@@ -38,12 +41,10 @@ public sealed class VaultPaths
     /// <summary>Copies ready to upload or print. Nothing here is a filed document.</summary>
     public string Submissions => Path.Combine(Vault, "_Submissions");
 
-    /// <summary>Stands in for this PC's own folders, so the real Downloads and Desktop are not touched yet.</summary>
-    public string TestPc => Path.Combine(Root, "_TestPC");
-    public string Downloads => Path.Combine(TestPc, "Downloads");
-    public string Desktop => Path.Combine(TestPc, "Desktop");
-    public string Recovery => Path.Combine(TestPc, "Recovery");
-    public string Queue => Path.Combine(TestPc, "Queue");
+    public string Downloads => Path.Combine(Root, "Downloads");
+    public string Desktop => Path.Combine(Root, "Desktop");
+    public string Recovery => Path.Combine(Root, "Recovery");
+    public string Queue => Path.Combine(Root, "Queue");
     public string QueueRecord => Path.Combine(Queue, "queue.jsonl");
     public string FolderRecord => Path.Combine(Queue, "folders.jsonl");
     public string SeenRecord => Path.Combine(Queue, "seen.jsonl");
@@ -52,10 +53,10 @@ public sealed class VaultPaths
     public string ReplacementRecord => Path.Combine(Queue, "replacements.jsonl");
 
     /// <summary>Read-only copies of old versions that someone opened to look at.</summary>
-    public string Opened => Path.Combine(TestPc, "Opened");
+    public string Opened => Path.Combine(Root, "Opened");
     public string SettingsRecord => Path.Combine(Queue, "settings.jsonl");
 
-    public string Trial => Path.Combine(Root, TrialName);
+    public string Trial => Path.Combine(Root, "Records");
 
     /// <summary>In the vault, because that is the drive or share to measure.</summary>
     public string Probe => Path.Combine(Vault, TrialName, "Probe");

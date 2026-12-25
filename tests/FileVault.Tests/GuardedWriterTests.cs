@@ -8,7 +8,7 @@ public class GuardedWriterTests
 
     [Theory]
     [InlineData(@"..\outside.txt")]
-    [InlineData(@"_Trial\..\..\outside.txt")]
+    [InlineData(@"Records\..\..\outside.txt")]
     [InlineData(@"C:\outside.txt")]
     [InlineData(@"\\server\share\outside.txt")]
     [InlineData(".")]

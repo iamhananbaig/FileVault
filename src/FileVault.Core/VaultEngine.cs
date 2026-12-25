@@ -119,16 +119,6 @@ public sealed class VaultEngine : IAsyncDisposable
 
     public FolderSettings Folders => new(_paths.Vault, _paths.WatchFolders);
 
-    /// <summary>The test folders, used until others are chosen.</summary>
-    public FolderSettings StandardFolders
-    {
-        get
-        {
-            var standard = new VaultPaths(_paths.Root);
-            return new FolderSettings(standard.Vault, standard.WatchFolders);
-        }
-    }
-
     /// <summary>
     /// Saves the folders for the next start. Returns a question instead when filed documents are not in the
     /// new vault, unless the user already agreed. Throws InvalidDataException when the folders cannot be used.

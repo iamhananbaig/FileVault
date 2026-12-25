@@ -54,7 +54,7 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
 
     public async Task RunAsync(CancellationToken cancel)
     {
-        // Only the test folders are made here. Folders chosen in Settings must already exist.
+        // Only a test's folders are made here. Folders chosen in Settings must already exist.
         if (paths.IsStandard) foreach (var folder in paths.WatchFolders) writer.CreateDirectory(folder);
         // A folder that is watched again later starts afresh, as if it were new.
         foreach (var old in _seen.All.Where(f => f.Path.StartsWith(Baseline, StringComparison.Ordinal) && f.State == SeenState.Ignored
@@ -100,9 +100,7 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
         }
     }
 
-    /// <summary>The key without a folder is from before folders could be chosen, and covers the test folders.</summary>
-    private bool IsBaselineOf(string key, string folder) => key.Equals(Baseline + folder, StringComparison.OrdinalIgnoreCase)
-        || (key == Baseline && (folder == paths.Downloads || folder == paths.Desktop));
+    private static bool IsBaselineOf(string key, string folder) => key.Equals(Baseline + folder, StringComparison.OrdinalIgnoreCase);
 
     private void Check()
     {

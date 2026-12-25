@@ -16,7 +16,7 @@ public class FolderTests
         return path;
     }
 
-    private VaultEngine Engine() => new(FolderSettings.Load(Root), _vault.Probe, new ApiClient(new HttpClient(), new MemoryTokenStore()),
+    private VaultEngine Engine() => new(FolderSettings.Load(Root) ?? _vault.Paths, _vault.Probe, new ApiClient(new HttpClient(), new MemoryTokenStore()),
         null, _vault.Opener, _ => [], TestVault.Fast, TimeProvider.System);
 
     [Fact]
@@ -24,7 +24,7 @@ public class FolderTests
     {
         var chosen = new FolderSettings(Folder("Share"), [Folder("Mine"), Folder("Table")]);
         await using (var engine = Engine()) Assert.Null(engine.SaveFolders(chosen with { Vault = chosen.Vault + @"\" }, agreed: false));
-        var paths = FolderSettings.Load(Root);
+        var paths = FolderSettings.Load(Root)!;
         Assert.Equal(chosen.Vault, paths.Vault);
         Assert.Equal(chosen.Watched, paths.WatchFolders);
 
@@ -52,9 +52,9 @@ public class FolderTests
         Refused(Folder(@"Mine\In"), mine);
         Refused(Root, mine);
         Refused(Path.GetDirectoryName(Root)!, mine);
-        Refused(paths.TestPc, mine);
-        Refused(share, Folder(@"_TestPC\Recovery"));
-        Refused(share, paths.TestPc); // Contains Recovery and the queue.
+        Refused(paths.Queue, mine);
+        Refused(share, Folder("Recovery"));
+        Refused(share, Root); // Contains Recovery and the queue.
         Assert.Single(new FolderSettings(share, [mine, mine.ToUpperInvariant() + @"\"]).Check(paths).Watched);
         new FolderSettings(paths.Vault, paths.WatchFolders.Select(f => { Directory.CreateDirectory(f); return f; }).ToList()).Check(paths);
     }
@@ -67,7 +67,7 @@ public class FolderTests
         var other = new FolderSettings(Folder("Share"), [Folder("Mine")]);
         await using var engine = Engine();
         Assert.Contains("1 of 1 filed document is not in", engine.SaveFolders(other, agreed: false));
-        Assert.True(FolderSettings.Load(Root).IsStandard);
+        Assert.Null(FolderSettings.Load(Root));
         File.Copy(book, Path.Combine(other.Vault, "Book1.xlsx"));
         Assert.Null(engine.SaveFolders(other, agreed: false));
     }
@@ -84,7 +84,7 @@ public class FolderTests
             await TestVault.Until(() => engine.Versions.Status.Contains("Cannot reach"), "the warning");
             Assert.Null(engine.Fault);
         }
-        Assert.Throws<DirectoryNotFoundException>(() => new GuardedWriter(FolderSettings.Load(Root)).CreateOwnFile(Path.Combine(share, "a.xlsx.partial")));
+        Assert.Throws<DirectoryNotFoundException>(() => new GuardedWriter(FolderSettings.Load(Root)!).CreateOwnFile(Path.Combine(share, "a.xlsx.partial")));
         Assert.False(Directory.Exists(share));
     }
 
@@ -116,6 +116,21 @@ public class FolderTests
             Assert.Equal(expected is null ? [] : [expected], found);
         }
     }
+
+    [Fact]
+    public void A_new_pc_has_no_folders_until_the_first_choice_is_saved()
+    {
+        var own = Path.Combine(Root, "New PC");
+        Assert.Null(FolderSettings.Load(own));
+        Assert.Throws<InvalidDataException>(() => FolderSettings.SaveFirst(own, FolderSettings.Suggested)); // The vault must be chosen.
+        Assert.False(Directory.Exists(own));
+        FolderSettings.SaveFirst(own, new FolderSettings(Folder("Share"), [Folder("Mine")]));
+        Assert.Equal(Path.Combine(Root, "Share"), FolderSettings.Load(own)!.Vault);
+    }
+
+    [Fact]
+    public void The_own_folder_is_private_to_the_windows_user() =>
+        Assert.Equal(Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA")!, "FileVault"), VaultPaths.OwnFolder);
 
     [Fact]
     public void Unreadable_folder_settings_stop_the_start()

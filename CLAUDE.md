@@ -12,13 +12,13 @@ Phase 6 is the pilot, run by the users: see `PILOT.md`. Do not build phase 7 (he
 ## File safety: these rules come first
 
 - **Never delete user files.** This includes everything in `_History`. Never overwrite, move or rename them either, unless a spec requirement in the current phase calls for it.
-- **The app writes only in its own folder (`D:\samba` for now), the vault and the watched folders.** The user made the last two configurable on 2026-12-25. They are the test folders until someone chooses others in Settings.
+- **The app writes only in its own folder (`%LOCALAPPDATA%\FileVault`), the vault and the watched folders.** The user approved this on 2026-12-25. The first screen on a new PC asks for the vault and watched folders, and Settings changes them.
 - In a watched folder the app may only save dropped files and move a filed original to Recovery.
 - Development and tests stay in `D:\samba`. Only the user points the app at real folders, such as Downloads or the share. Never do it for them.
 - Two approved exceptions: a filed original moves from a watched folder to Recovery (F7), and the refresh token is kept in Windows Credential Manager.
 - Automated tests follow the same rule. They write only under `D:\samba\_Tests`.
 - All writes go through one guarded class that resolves the full path and refuses anything outside those folders. Do not call `File.Write*`, `File.Copy`, `File.Move` or similar anywhere else.
-- Define the app's own folder in one place only (`VaultPaths.TestFolder`). Read the others through `FolderSettings.Load`.
+- Define the app's own folder in one place only (`VaultPaths.OwnFolder`). `VaultPaths.TestFolder` is for tests and development only. Read the others through `FolderSettings.Load`.
 - Never create a vault that is missing. An empty one makes every filed document look missing.
 
 These rules are about the app and its tests. Source code and build output stay in this repository.

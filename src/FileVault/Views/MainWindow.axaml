@@ -27,6 +27,8 @@
                 <TextBlock HorizontalAlignment="Center" Text="Connecting…" /><ProgressBar Width="200" IsIndeterminate="{Binding IsConnecting}" />
             </StackPanel>
 
+            <v:FoldersCard DataContext="{Binding Setup}" Width="640" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).Setup, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
             <Border Classes="card" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowSignIn}">
                 <StackPanel Classes="form" DataContext="{Binding SignIn}">
                     <TextBlock Classes="title" Text="File Vault" />

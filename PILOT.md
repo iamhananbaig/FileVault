@@ -4,7 +4,7 @@ Both users run File Vault on real work before anyone else joins. "Proven" means 
 
 ## Decide or set up first
 
-- [ ] **Records folder on each PC.** The queue, Recovery and records are kept in `D:\samba` (`VaultPaths.TestFolder`). The second PC needs a folder of its own, for example under the user's local app data.
+- [x] **Records folder on each PC.** The queue, Recovery and records are in `%LOCALAPPDATA%\FileVault`. A new PC asks for its folders on the first screen.
 - [ ] **Server.** Run the API on Linux with Docker and https (`deploy/DEPLOY.md`). The app refuses plain http except on the same PC. Use a MySQL user with fewer rights than root.
 - [ ] **Backup key.** Run `php artisan backup:keygen`, and keep the secret key away from the server.
 - [ ] **Real folders.** On each PC, choose the shared vault, Downloads and Desktop under Settings.

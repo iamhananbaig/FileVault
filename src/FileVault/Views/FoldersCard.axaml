@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels"
+             x:Class="FileVault.Views.FoldersCard" x:DataType="vm:FoldersViewModel">
+    <Border Classes="card">
+        <StackPanel Spacing="12">
+            <TextBlock Classes="heading" Text="{Binding Heading}" />
+            <StackPanel><TextBlock Classes="label" Text="Vault, where filed documents are kept" />
+                <Grid ColumnDefinitions="*,8,Auto">
+                    <TextBox Text="{Binding Vault}" AutomationProperties.Name="Vault folder" />
+                    <Button Grid.Column="2" Content="Browse…" Click="BrowseVault" AutomationProperties.Name="Browse for the vault folder" />
+                </Grid>
+                <TextBlock Classes="quiet wrap" Margin="0,4,0,0" Text="Use the same shared folder on every PC. File Vault does not move documents that are already filed." />
+            </StackPanel>
+            <StackPanel><TextBlock Classes="label" Text="Watched folders, where new files are noticed" />
+                <ItemsControl ItemsSource="{Binding Watched}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:WatchedRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                <TextBlock Classes="cut" VerticalAlignment="Center" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
+                                <Button Grid.Column="1" Content="Remove" Command="{Binding Owner.RemoveCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Path, StringFormat='Stop watching {0}'}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Margin="0,6,0,0" Content="Add a folder…" Click="AddWatched" />
+                <TextBlock Classes="quiet wrap" Margin="0,8,0,0" Text="Files already in a folder you add are left alone. A file you do file is moved to the Recovery folder once its copies are checked. Files dropped on this window are saved in the first folder." />
+            </StackPanel>
+            <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <Border Classes="notice warn" IsVisible="{Binding Question, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Spacing="8"><TextBlock Classes="wrap" Text="{Binding Question}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="Use this folder anyway" Command="{Binding AgreeCommand}" /><Button Classes="accent" Content="Cancel" Command="{Binding UndoCommand}" /></StackPanel>
+                </StackPanel>
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="accent" Content="{Binding SaveText}" Command="{Binding SaveCommand}" />
+                <Button Content="Undo changes" IsVisible="{Binding !IsFirst}" Command="{Binding UndoCommand}" />
+                <Button Content="Use the test folders" IsVisible="{x:Static vm:FoldersViewModel.HasTestFolders}" Command="{Binding UseTestCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -37,8 +37,9 @@ public partial class App : Application
             MainViewModel main;
             try
             {
-                engine = OperatingSystem.IsWindows() ? CreateEngine() : null;
-                main = engine is null ? new MainViewModel() : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null);
+                var paths = OperatingSystem.IsWindows() ? FolderSettings.Load(VaultPaths.OwnFolder) : null;
+                engine = OperatingSystem.IsWindows() && paths is not null ? CreateEngine(paths) : null;
+                main = !OperatingSystem.IsWindows() ? new MainViewModel() : engine is null ? new MainViewModel(new FoldersViewModel(VaultPaths.OwnFolder)) : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -55,7 +56,15 @@ public partial class App : Application
             var inTray = engine is not null && desktop.Args?.Contains(IStartup.TrayArgument) == true;
             if (!inTray) desktop.MainWindow = window;
             if (engine is not null) Run(engine, main, window, desktop);
-            else window.Closed += (_, _) => desktop.Shutdown();
+            else
+            {
+                window.Closed += (_, _) => desktop.Shutdown();
+                main.RestartRequested += () =>
+                {
+                    RestartWanted = true;
+                    window.Close();
+                };
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -148,9 +157,8 @@ public partial class App : Application
 
     /// <summary>The one place that joins the screens to the Windows-only project.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static VaultEngine CreateEngine()
+    private static VaultEngine CreateEngine(VaultPaths paths)
     {
-        var paths = FolderSettings.Load(VaultPaths.TestFolder);
         var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }; // ApiClient sets its own limits.
         return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(), new ShellFileOpener(),
             writer => [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],

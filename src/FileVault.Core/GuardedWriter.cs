@@ -35,7 +35,10 @@ public sealed class GuardedWriter(VaultPaths paths)
         return full;
     }
 
-    /// <summary>Makes the vault in the test folder at the first start. A vault chosen in Settings must already exist.</summary>
+    /// <summary>Makes File Vault's own folder at the first start.</summary>
+    public void CreateOwnFolder() => Directory.CreateDirectory(paths.Root);
+
+    /// <summary>Tests only. A vault chosen in Settings must already exist.</summary>
     public void CreateTestVault()
     {
         if (paths.IsStandard) Directory.CreateDirectory(Resolve(paths.Vault));

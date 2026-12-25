@@ -13,13 +13,24 @@ public sealed record WatchedRow(string Path, FoldersViewModel Owner);
 /// <summary>Chooses the vault and the watched folders for this PC.</summary>
 public partial class FoldersViewModel : ViewModelBase
 {
-    private readonly VaultEngine _engine;
+    private readonly FolderSettings _start;
+    private readonly Func<FolderSettings, bool, string?> _save;
 
-    public FoldersViewModel(VaultEngine engine)
+    public FoldersViewModel(VaultEngine engine) : this(engine.Folders, engine.SaveFolders) { }
+
+    /// <summary>The first screen on a new PC, before anything runs.</summary>
+    public FoldersViewModel(string ownFolder) : this(FolderSettings.Suggested, (folders, _) => { FolderSettings.SaveFirst(ownFolder, folders); return null; }) => IsFirst = true;
+
+    private FoldersViewModel(FolderSettings start, Func<FolderSettings, bool, string?> save)
     {
-        _engine = engine;
-        Show(engine.Folders);
+        (_start, _save) = (start, save);
+        Show(start);
     }
+
+    public bool IsFirst { get; }
+    public string Heading => IsFirst ? "Choose your folders" : "Folders on this PC";
+    public string SaveText => IsFirst ? "Save and start" : "Save and restart File Vault";
+    public static bool HasTestFolders => FolderSettings.Test is not null;
 
     public event Action? RestartRequested;
 
@@ -43,10 +54,11 @@ public partial class FoldersViewModel : ViewModelBase
     private void Remove(WatchedRow row) => Watched.Remove(row);
 
     [RelayCommand]
-    private void Undo() => Show(_engine.Folders);
+    private void Undo() => Show(_start);
 
+    /// <summary>Only offered on a PC used for development.</summary>
     [RelayCommand]
-    private void UseStandard() => Show(_engine.StandardFolders);
+    private void UseTest() => Show(FolderSettings.Test!);
 
     [RelayCommand]
     private void Save() => Save(agreed: false);
@@ -59,7 +71,7 @@ public partial class FoldersViewModel : ViewModelBase
         (Error, Question) = (null, null);
         try
         {
-            Question = _engine.SaveFolders(new FolderSettings(Vault, Watched.Select(w => w.Path).ToList()), agreed);
+            Question = _save(new FolderSettings(Vault, Watched.Select(w => w.Path).ToList()), agreed);
             if (Question is null) RestartRequested?.Invoke();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)

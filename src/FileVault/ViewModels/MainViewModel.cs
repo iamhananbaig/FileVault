@@ -36,6 +36,13 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Used by the designer, and when File Vault cannot start.</summary>
     public MainViewModel(string problem = "File Vault needs Windows and Excel.") => Problem = problem;
 
+    /// <summary>A PC where no folders were chosen yet.</summary>
+    public MainViewModel(FoldersViewModel setup)
+    {
+        Setup = setup;
+        setup.RestartRequested += () => RestartRequested?.Invoke();
+    }
+
     public MainViewModel(VaultEngine engine, IStartup? startup = null)
     {
         _engine = engine;
@@ -89,6 +96,7 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Raised when the user chose to close although files are waiting.</summary>
     public event Action? CloseConfirmed;
 
+    public FoldersViewModel? Setup { get; }
     public SignInViewModel? SignIn { get; }
     public FilesViewModel? Files { get; }
     public DepartmentsViewModel? Departments { get; }
