@@ -49,7 +49,7 @@ Then add a public hostname in the tunnel with the service `http://localhost:5055
 
 1. Update the server first. A new app may need what only a new server has.
 2. Run `bash tools/installer.sh 1.1.0`, always with a higher number than before. The files are in `artifacts/installer`.
-3. On GitHub, make a release with the tag `v1.1.0`. Upload `releases.win.json` and every file of this version. Do not mark it as a pre-release.
+3. On GitHub, make a release with the tag `v1.1.0`. Upload `releases.win.json` and every file of this version. It must be the latest release and not a pre-release, because the app only looks at the latest one.
 4. Installed copies look every 4 hours. They download the new version, then show "Install and restart". Otherwise it is installed the next time the app starts.
 
 On a new PC, run `FincubedVault-win-Setup.exe`. It needs no admin rights. The installer is not signed, so Windows shows a warning the first time: choose "More info", then "Run anyway". A code signing certificate removes the warning.

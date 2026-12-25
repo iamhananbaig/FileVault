@@ -6,8 +6,10 @@ using Velopack.Sources;
 namespace FileVault.Windows;
 
 /// <summary>
-/// Updates through Velopack, from the releases on GitHub or from a folder. An update is only installed while
-/// Fincubed Vault is closed, so it never interrupts storing a version. Velopack checks every download's fingerprint.
+/// Updates through Velopack, from a web address or a folder. For GitHub that is the download address of the latest
+/// release, not its API: the API allows 60 requests an hour for everyone behind one internet address.
+/// An update is only installed while Fincubed Vault is closed, so it never interrupts storing a version.
+/// Velopack checks every download's fingerprint.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class InstalledUpdates : IUpdates
@@ -18,7 +20,7 @@ public sealed class InstalledUpdates : IUpdates
     private readonly UpdateManager _manager;
 
     public InstalledUpdates(string source) => _manager = new UpdateManager(source.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-        ? new GithubSource(source, null, prerelease: false)
+        ? new SimpleWebSource(source)
         : new SimpleFileSource(new DirectoryInfo(source)));
 
     /// <summary>Windows would otherwise keep trying to start a program that is gone.</summary>
