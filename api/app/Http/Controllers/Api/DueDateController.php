@@ -25,6 +25,23 @@ class DueDateController extends Controller
         return $this->running()->orderBy('due_on')->limit(100)->get()->map->summary();
     }
 
+    /** Every date in a period, also the ones already done. Dates of a closed case count only when they are done. */
+    public function calendar(Request $request): Collection
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from', 'before:'.CarbonImmutable::parse($request->string('from')->toString() ?: 'today')->addDays(100)->toDateString()],
+            'assigned_to' => ['nullable', 'integer'],
+        ]);
+
+        return DueDate::with('case', 'file', 'person', 'hearing')
+            ->whereDate('due_on', '>=', $data['from'])->whereDate('due_on', '<=', $data['to'])
+            ->where(fn ($q) => $q->whereNotNull('done_at')->orWhereDoesntHave('case', fn ($q) => $q->whereNotNull('closed_at')))
+            ->when($data['assigned_to'] ?? null, fn ($q, $id) => $q->where('assigned_to', $id))
+            ->orderBy('due_on')->orderBy('id')->get()
+            ->map(fn (DueDate $d) => $d->summary() + ['starts_at' => $d->kind === 'hearing' ? $d->hearing?->starts_at->format('Y-m-d\TH:i:s') : null]);
+    }
+
     /** Not done yet. A closed case gives no reminders, and reopening it brings them back. */
     private function running(): Builder
     {

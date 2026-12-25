@@ -19,6 +19,7 @@ class Role extends Model
         'departments.manage' => 'Manage departments and types',
         'users.manage' => 'Manage users and roles',
         'settings.manage' => 'Manage backup settings and PCs',
+        'audit.view' => 'See the activity history of everyone',
     ];
 
     protected $guarded = ['id', 'is_admin'];

@@ -32,7 +32,8 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
         {
             var engine = new VaultEngine(_vault.Paths, _vault.Probe, new ApiClient(new HttpClient(), new MemoryTokenStore()),
                 null, _vault.Opener, _ => [], TestVault.Fast, TimeProvider.System);
-            var main = new MainViewModel(engine) { RefreshEvery = TimeSpan.FromSeconds(3) };
+            var updates = new FakeUpdates();
+            var main = new MainViewModel(engine, null, updates) { RefreshEvery = TimeSpan.FromSeconds(3) };
             var window = new MainWindow { DataContext = main };
             FilingWindow? popup = null;
             ChangelogWindow? changelog = null;
@@ -109,6 +110,16 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await TestVault.Until(() => files.Versions.Count == 2 && files.Versions[0].Changelog.StartsWith("Corrected"), "the history");
             files.SelectedVersion = files.Versions[1];
             files.AskRestoreCommand.Execute(null);
+            await files.LoadAsync(); // As happens every minute: it must not change the choice or drop the question.
+            Assert.Equal(1, files.SelectedVersion!.Version.VersionNo);
+            Assert.NotNull(files.RestoreQuestion);
+            var refresh = files.LoadAsync();
+            files.SelectedVersion = files.Versions[0]; // Chosen while the server is still answering.
+            files.SelectedVersion = files.Versions[1];
+            files.AskRestoreCommand.Execute(null);
+            await refresh;
+            Assert.Equal(1, files.SelectedVersion!.Version.VersionNo);
+            Assert.NotNull(files.RestoreQuestion);
             main.GoCommand.Execute(Page.Files);
             await Task.Delay(300);
             Save(window, "3b-restore");
@@ -194,6 +205,8 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await main.Departments.AddDepartmentCommand.ExecuteAsync(null);
             Assert.Equal(2, main.Departments.Departments.Count);
 
+            await LookAtCalendarAndHistoryAsync();
+            await OfferUpdateAsync();
             await BackUpAndRestoreAsync();
 
             // The session ends by itself: here because the password was changed on another PC.
@@ -487,6 +500,74 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
 
             Task FiledAsync(string name) => TestVault.Until(() => main.Queue.Any(q => q.Name == name && q.IsFiled), $"{name} to be filed");
 
+            async Task LookAtCalendarAndHistoryAsync()
+            {
+                var calendar = main.Calendar!;
+                var person = engine.Api.User!.Id;
+                var today = DateOnly.FromDateTime(DateTime.Today);
+                var file = (await engine.Api.FilesAsync(new FileQuery(), default))[0].Id;
+                foreach (var title in new[] { "Pay penalty", "Send annual return", "Collect certificate", "Call the consultant" })
+                    await engine.Api.AddDueDateAsync(null, file, title, today, person, default);
+                await engine.Api.AddDueDateAsync(null, file, "Late payment", today.AddDays(-1), person, default);
+                main.GoCommand.Execute(Page.Calendar);
+                await TestVault.Until(() => calendar.Selected!.Entries.Count >= 4, "today's dates");
+                Assert.Equal((today, 42, DayOfWeek.Monday), (calendar.Selected!.Date, calendar.Days.Count, calendar.Days[0].Date.DayOfWeek));
+                Assert.Equal(2, calendar.Selected.Shown.Count);
+                Assert.NotNull(calendar.Selected.More);
+                Assert.Equal(["Everyone", "Test Admin"], calendar.People.Select(p => p.Name));
+                await Task.Delay(300);
+                Save(window, "8d-calendar");
+
+                var before = calendar.Selected.Entries.Count(e => e.IsDone);
+                await main.Cases!.FinishDueCommand.ExecuteAsync(calendar.Selected.Entries.First(e => e.Title == "Pay penalty").Row);
+                await TestVault.Until(() => calendar.Selected!.Entries.Count(e => e.IsDone) == before + 1, "the calendar to follow");
+                await calendar.NextCommand.ExecuteAsync(null);
+                Assert.Equal((1, today.AddMonths(1).Month), (calendar.Selected!.Date.Day, calendar.Month.Month));
+                await calendar.TodayCommand.ExecuteAsync(null);
+                Assert.Equal(today, calendar.Selected!.Date);
+
+                var history = main.History!;
+                Assert.True(main.CanSeeHistory);
+                main.GoCommand.Execute(Page.History);
+                await TestVault.Until(() => history.Rows.Count > 0 && !history.IsLoading, "the history");
+                Assert.Contains(history.Rows, r => r.HasChanges);
+                Assert.All(history.Rows, r => Assert.InRange(r.Info.At, DateTime.Now.AddMinutes(-10), DateTime.Now.AddMinutes(1)));
+                await Task.Delay(300);
+                Save(window, "8e-history");
+                var loaded = history.Rows.Count;
+                if (history.HasMore)
+                {
+                    await history.MoreCommand.ExecuteAsync(null);
+                    Assert.True(history.Rows.Count > loaded);
+                    Assert.Equal(history.Rows.Count, history.Rows.Select(r => r.Info.Id).Distinct().Count());
+                }
+                history.Search = "no such thing";
+                await TestVault.Until(() => history.IsEmpty, "the search");
+                await history.ClearCommand.ExecuteAsync(null);
+                Assert.NotEmpty(history.Rows);
+            }
+
+            async Task OfferUpdateAsync()
+            {
+                var wanted = 0;
+                main.UpdateRequested += () => wanted++;
+                await main.Updates!.CheckCommand.ExecuteAsync(null);
+                Assert.False(main.Updates.IsReady);
+                updates.Fails = true;
+                await main.Updates.CheckCommand.ExecuteAsync(null);
+                Assert.NotNull(main.Updates.Error);
+                (updates.Fails, updates.Newer) = (false, "9.9.9");
+                await main.Updates.CheckCommand.ExecuteAsync(null);
+                Assert.True(main.HasMessage);
+                main.GoCommand.Execute(Page.Settings);
+                await Task.Delay(300);
+                Save(window, "8f-update");
+                main.Updates.InstallCommand.Execute(null);
+                Assert.Equal(1, wanted);
+                updates.Newer = null;
+                await main.Updates.CheckCommand.ExecuteAsync(null);
+            }
+
             // Back up by hand, change something, and go back to the backup.
             async Task BackUpAndRestoreAsync()
             {
@@ -588,4 +669,12 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
         picture!.Save(file);
 #pragma warning restore CS0618
     }
+}
+
+internal sealed class FakeUpdates : IUpdates
+{
+    public string? Newer { get; set; }
+    public bool Fails { get; set; }
+    public bool IsInstalled => true;
+    public Task<string?> DownloadAsync(CancellationToken cancel) => Fails ? throw new HttpRequestException("No connection") : Task.FromResult(Newer);
 }

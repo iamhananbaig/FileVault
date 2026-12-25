@@ -31,6 +31,11 @@ class DueDate extends Model
         return $this->belongsTo(Document::class, 'file_id');
     }
 
+    public function hearing(): BelongsTo
+    {
+        return $this->belongsTo(Hearing::class);
+    }
+
     public function person(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');

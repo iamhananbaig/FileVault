@@ -45,6 +45,19 @@ docker compose exec app php artisan app:create-admin you@example.com --name="You
 
 Then add a public hostname in the tunnel with the service `http://localhost:5055`. Don't put Zero Trust Access in front of it: the Windows app can't pass that sign-in.
 
+## New version of the app
+
+1. Update the server first. A new app may need what only a new server has.
+2. Run `bash tools/installer.sh 1.1.0`, always with a higher number than before. The files are in `artifacts/installer`.
+3. On GitHub, make a release with the tag `v1.1.0`. Upload `releases.win.json` and every file of this version. Do not mark it as a pre-release.
+4. Installed copies look every 4 hours. They download the new version, then show "Install and restart". Otherwise it is installed the next time the app starts.
+
+On a new PC, run `FincubedVault-win-Setup.exe`. It needs no admin rights. The installer is not signed, so Windows shows a warning the first time: choose "More info", then "Run anyway". A code signing certificate removes the warning.
+
+Removing the app in Windows keeps its records in `%LOCALAPPDATA%\FileVault`, and never touches the vault.
+
+Whoever can publish releases on GitHub can put a program on every PC. Protect that account with two-step sign-in.
+
 ## Restoring a backup
 
 An admin can do this in the app, under Settings. If nobody can sign in, do it by hand:

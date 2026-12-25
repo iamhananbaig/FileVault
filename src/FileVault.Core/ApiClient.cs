@@ -348,6 +348,19 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
 
     public async Task<IReadOnlyList<DueDateInfo>> DueDatesAsync(CancellationToken cancel) => (await SendAsync<List<DueDateInfo>>(HttpMethod.Get, "due-dates", null, cancel))!;
 
+    /// <summary>Every date in a period, also those already done.</summary>
+    public async Task<IReadOnlyList<DueDateInfo>> CalendarAsync(DateOnly from, DateOnly to, long? personId, CancellationToken cancel) =>
+        (await SendAsync<List<DueDateInfo>>(HttpMethod.Get, $"due-dates/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}{(personId is null ? "" : $"&assigned_to={personId}")}", null, cancel))!;
+
+    /// <summary>What everyone did, newest first.</summary>
+    public async Task<AuditPage> AuditAsync(AuditQuery query, CancellationToken cancel)
+    {
+        (string Name, string? Value)[] parts = [("search", query.Search), ("area", query.Area), ("user_id", query.UserId?.ToString()),
+            ("from", query.From?.ToString("yyyy-MM-dd")), ("to", query.To?.ToString("yyyy-MM-dd")), ("before", query.Before?.ToString())];
+        var text = string.Join('&', parts.Where(p => !string.IsNullOrWhiteSpace(p.Value)).Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value!)}"));
+        return (await SendAsync<AuditPage>(HttpMethod.Get, $"audit?{text}", null, cancel))!;
+    }
+
     public Task AddDueDateAsync(long? caseId, long? fileId, string title, DateOnly dueOn, long assignedTo, CancellationToken cancel, string kind = "other") =>
         SendAsync<object>(HttpMethod.Post, "due-dates", new { case_id = caseId, file_id = fileId, kind, title, due_on = dueOn, assigned_to = assignedTo }, cancel);
 

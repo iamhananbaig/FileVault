@@ -53,7 +53,7 @@ public sealed record NewAppeal(string Title, string ShortCode, string Forum, str
 public sealed record ChainInfo(long Id, string Title, string ShortCode, string? Forum, string Status, int Depth);
 
 public sealed record DueDateInfo(long Id, long? CaseId, long? RoundId, string Kind, string Title, string? ChangeReason, long AssignedTo,
-    DateOnly OriginalDueOn, DateOnly DueOn, string AssignedName, bool IsDone, string? About);
+    DateOnly OriginalDueOn, DateOnly DueOn, string AssignedName, bool IsDone, string? About, DateTime? StartsAt = null);
 
 public sealed record CaseDetails(long Id, string Title, string ShortCode, string? Authority, string? TaxType, string? TaxPeriod, string? ReferenceNo,
     string OwnerName, string Status, DateOnly? NextDueOn, IReadOnlyList<RoundRef> Rounds,
@@ -75,6 +75,15 @@ public sealed record Notices(IReadOnlyList<ReminderInfo> Reminders, IReadOnlyLis
 
 public sealed record PersonInfo(long Id, string Name);
 
+public sealed record AuditChange(string Field, string? From, string? To);
+
+/// <summary>One thing that someone did, as the server recorded it.</summary>
+public sealed record AuditInfo(long Id, DateTime At, string? UserName, string? DeviceName, string Action, string Description, IReadOnlyList<AuditChange> Changes);
+
+public sealed record AuditPage(IReadOnlyList<AuditInfo> Rows, bool HasMore);
+
+public sealed record AuditQuery(string? Search, string? Area, long? UserId, DateOnly? From, DateOnly? To, long? Before);
+
 public sealed record RoleInfo(long Id, string Name, bool IsAdmin, IReadOnlyList<string> Permissions, int UsersCount);
 
 public sealed record PermissionInfo(string Key, string Name);
@@ -92,4 +101,5 @@ public static class Permissions
     public const string ManageDepartments = "departments.manage";
     public const string ManageUsers = "users.manage";
     public const string ManageSettings = "settings.manage";
+    public const string SeeHistory = "audit.view";
 }

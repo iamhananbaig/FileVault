@@ -8,6 +8,20 @@
             <TextBlock Classes="quiet wrap" Text="It starts in the tray, so files are noticed and versioned without opening this window." />
         </StackPanel>
     </Border>
+    <Border Classes="card">
+        <StackPanel Spacing="12" DataContext="{Binding Updates}">
+            <TextBlock Classes="heading" Text="Updates" />
+            <TextBlock Classes="quiet wrap" Text="{Binding Current}" />
+            <TextBlock Classes="quiet wrap" Text="This copy was not installed with the installer, so it does not update itself." IsVisible="{Binding !CanCheck}" />
+            <TextBlock Classes="wrap" Text="{Binding ReadyText}" IsVisible="{Binding IsReady}" />
+            <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding CanCheck}">
+                <Button Classes="accent" Content="Install and restart" IsVisible="{Binding IsReady}" Command="{Binding InstallCommand}" />
+                <Button Content="Look for a new version" IsVisible="{Binding !IsReady}" IsEnabled="{Binding !IsBusy}" Command="{Binding CheckCommand}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding Status}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
     <Border Classes="card" IsVisible="{Binding CanManageBackup}">
         <StackPanel Spacing="12">
             <TextBlock Classes="heading" Text="Nightly database backup" />

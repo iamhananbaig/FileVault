@@ -44,6 +44,8 @@ public partial class FilesViewModel : ViewModelBase
     private int _searchNumber;
     private int _loadNumber;
     private Task _latestLoad = Task.CompletedTask;
+    private int _versionsNumber;
+    private Task _latestVersions = Task.CompletedTask;
     private bool _reloading;
 
     public FilesViewModel(VaultEngine engine, DepartmentsViewModel departments) => (_engine, _departments) = (engine, departments);
@@ -172,7 +174,7 @@ public partial class FilesViewModel : ViewModelBase
         Versions = [];
         SelectedVersion = null;
         IsAddingDue = false;
-        _ = LoadVersionsAsync(null);
+        _ = LoadVersionsAsync();
     }
 
     partial void OnSelectedVersionChanged(VersionRow? value)
@@ -208,9 +210,7 @@ public partial class FilesViewModel : ViewModelBase
             Recent = recent.Take(20).Select(f => new VaultFileRow(f, this)).ToList();
             Favourites = favourites.Select(f => new VaultFileRow(f, this)).ToList();
 
-            var (file, version) = (Selected?.File.Id, SelectedVersion?.Version.Id);
-            var text = ChangelogText;
-            var editing = CanSaveChangelog;
+            var file = Selected?.File.Id;
             _reloading = true; // The list box clears its selection when the list is replaced.
             Files = files.Select(f => new VaultFileRow(f, this)).ToList();
             Selected = Files.FirstOrDefault(f => f.File.Id == file);
@@ -220,8 +220,7 @@ public partial class FilesViewModel : ViewModelBase
                 Versions = [];
                 return;
             }
-            await LoadVersionsAsync(version);
-            if (editing && SelectedVersion?.Version.Id == version) ChangelogText = text; // Keep what is being typed.
+            await LoadVersionsAsync();
         }
         catch (ApiException error)
         {
@@ -251,15 +250,32 @@ public partial class FilesViewModel : ViewModelBase
         if (number == _searchNumber) await LoadAsync();
     }
 
-    private async Task LoadVersionsAsync(long? select)
+    /// <summary>
+    /// Shows the versions of the chosen file. Keeps the chosen version, or shows the newest when none is chosen.
+    /// </summary>
+    private Task LoadVersionsAsync() => _latestVersions = ShowVersionsAsync();
+
+    private async Task ShowVersionsAsync()
     {
         if (Selected is not { } file) return;
+        var number = ++_versionsNumber;
         try
         {
             var versions = await _engine.Api.VersionsAsync(file.File.Id, CancellationToken.None);
+            if (number != _versionsNumber)
+            {
+                await _latestVersions;
+                return;
+            }
             if (Selected?.File.Id != file.File.Id) return;
+            // Only looked at now, because the user can choose, type or be asked something while the server answers.
+            var (chosen, question) = (SelectedVersion?.Version.Id, RestoreQuestion);
+            var typed = CanSaveChangelog ? ChangelogText : null;
             Versions = versions.Select(v => new VersionRow(v)).ToList();
-            SelectedVersion = Versions.FirstOrDefault(v => v.Version.Id == select) ?? Versions.FirstOrDefault();
+            SelectedVersion = Versions.FirstOrDefault(v => v.Version.Id == chosen) ?? Versions.FirstOrDefault();
+            if (chosen is null || SelectedVersion?.Version.Id != chosen) return;
+            RestoreQuestion = question;
+            if (typed is not null) ChangelogText = typed;
         }
         catch (ApiException error)
         {
@@ -295,7 +311,7 @@ public partial class FilesViewModel : ViewModelBase
     private Task SaveChangelogAsync() => ActAsync("Changelog saved.", async () =>
     {
         await _engine.Api.SetChangelogAsync(SelectedVersion!.Version.Id, ChangelogText.Trim(), CancellationToken.None);
-        await LoadVersionsAsync(SelectedVersion.Version.Id);
+        await LoadVersionsAsync();
     });
 
     /// <summary>Everyone is told if a Final file changes (C2).</summary>

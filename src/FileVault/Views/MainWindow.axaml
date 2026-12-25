@@ -11,6 +11,15 @@
         <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="12,12,12,0" IsVisible="{Binding HasMessage}">
             <Border Classes="notice danger" IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Problem}" /></Border>
             <Border Classes="notice danger" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+            <Border Classes="notice good" IsVisible="{Binding Updates.IsReady, FallbackValue=False}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Classes="wrap" Text="{Binding Updates.ReadyText}" />
+                        <TextBlock Classes="wrap strong" Text="{Binding Updates.Error}" IsVisible="{Binding Updates.Error, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="accent" Margin="12,0,0,0" Content="Install and restart" Command="{Binding Updates.InstallCommand}" />
+                </Grid>
+            </Border>
             <Border Classes="notice warn" IsVisible="{Binding CloseWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="wrap" Text="{Binding CloseWarning}" />
@@ -73,6 +82,9 @@
                     <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Cases}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Cases}" AutomationProperties.Name="Cases" >
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconCases}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Cases" /></Grid>
                     </Button>
+                    <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Calendar}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Calendar}" AutomationProperties.Name="Calendar">
+                        <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconCalendar}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Calendar" /></Grid>
+                    </Button>
                     <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Files}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Files}" AutomationProperties.Name="Files" >
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconFiles}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Files" /></Grid>
                     </Button>
@@ -81,6 +93,9 @@
                     </Button>
                     <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Activity}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Activity}" AutomationProperties.Name="Activity" >
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconActivity}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Activity" /></Grid>
+                    </Button>
+                    <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.History}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.History}" AutomationProperties.Name="History" IsVisible="{Binding CanSeeHistory}">
+                        <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconHistory}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="History" /></Grid>
                     </Button>
                     <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.People}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.People}" AutomationProperties.Name="People" IsVisible="{Binding CanManageUsers}">
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconPeople}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="People" /></Grid>
@@ -104,6 +119,8 @@
                     <Panel>
                     <v:HomeView  IsVisible="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Home}}" />
                     <v:CasesView DataContext="{Binding Cases}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Cases}}" />
+                    <v:CalendarView DataContext="{Binding Calendar}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Calendar}}" />
+                    <v:AuditView DataContext="{Binding History}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.History}}" />
                     <v:FilesView DataContext="{Binding Files}" IsVisible="{Binding #Root.((vm:MainViewModel)DataContext).Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Files}}" />
                     <v:FilingView  IsVisible="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Filing}}" />
                     <v:ActivityView  IsVisible="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Activity}}" />

@@ -10,7 +10,7 @@ using FileVault.Core;
 
 namespace FileVault.ViewModels;
 
-public enum Page { Home, Cases, Files, Filing, Activity, People, Departments, Settings }
+public enum Page { Home, Cases, Calendar, Files, Filing, Activity, History, People, Departments, Settings }
 
 public sealed record QueueRow(Guid Id, string Name, string State, string? Detail, bool CanRetry)
 {
@@ -46,7 +46,7 @@ public partial class MainViewModel : ViewModelBase
         setup.RestartRequested += () => RestartRequested?.Invoke();
     }
 
-    public MainViewModel(VaultEngine engine, IStartup? startup = null)
+    public MainViewModel(VaultEngine engine, IStartup? startup = null, IUpdates? updates = null)
     {
         _engine = engine;
         SignIn = new SignInViewModel(engine);
@@ -57,6 +57,23 @@ public partial class MainViewModel : ViewModelBase
         Settings.Folders.RestartRequested += () => RestartRequested?.Invoke();
         Cases = new CasesViewModel(engine, Departments);
         People = new PeopleViewModel(engine.Api);
+        History = new AuditViewModel(engine.Api);
+        Calendar = new CalendarViewModel(engine.Api, Cases);
+        Calendar.CaseRequested += ShowCase;
+        // The due dates are loaded every minute and after each change, so the calendar follows them.
+        Cases.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Cases.DueDates) && Page == Page.Calendar && IsReady) _ = Calendar.LoadAsync();
+        };
+        Updates = new UpdatesViewModel(updates, engine.Logs);
+        Updates.PropertyChanged += (_, _) => OnPropertyChanged(nameof(HasMessage));
+        Updates.InstallRequested += () =>
+        {
+            // Files being filed would only wait for the new version, but moving on while they are copied helps nobody.
+            if (engine.Queue.Unfinished > 0) Updates.Error = "Files are still being filed. Install the update when they are done.";
+            else UpdateRequested?.Invoke();
+        };
+        Settings.Updates = Updates;
         ThemeIndex = Math.Max(0, Array.IndexOf(Themes, engine.Settings.Theme));
         engine.Queue.Changed += RequestRefresh;
         engine.Downloads.Changed += RequestRefresh;
@@ -99,6 +116,9 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>The app must start again to use other folders.</summary>
     public event Action? RestartRequested;
 
+    /// <summary>The user wants the downloaded update now, so the app must close.</summary>
+    public event Action? UpdateRequested;
+
     /// <summary>System, Light or Dark.</summary>
     public event Action<string>? ThemeChanged;
 
@@ -112,6 +132,9 @@ public partial class MainViewModel : ViewModelBase
     public SettingsViewModel? Settings { get; }
     public CasesViewModel? Cases { get; }
     public PeopleViewModel? People { get; }
+    public CalendarViewModel? Calendar { get; }
+    public AuditViewModel? History { get; }
+    public UpdatesViewModel? Updates { get; }
 
     [ObservableProperty]
     public partial NewPasswordViewModel? NewPassword { get; set; }
@@ -125,7 +148,7 @@ public partial class MainViewModel : ViewModelBase
     public partial bool IsConnecting { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowSignIn), nameof(IsReady), nameof(CanManageUsers), nameof(CanManageDepartments), nameof(CanManageSettings), nameof(CanFileDocuments))]
+    [NotifyPropertyChangedFor(nameof(ShowSignIn), nameof(IsReady), nameof(CanManageUsers), nameof(CanManageDepartments), nameof(CanManageSettings), nameof(CanFileDocuments), nameof(CanSeeHistory))]
     public partial UserInfo? User { get; set; }
 
     [ObservableProperty]
@@ -166,24 +189,27 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     public partial IReadOnlyList<string> Speeds { get; set; } = [];
 
-    public bool HasMessage => (Problem ?? Error ?? CloseWarning) is not null;
+    public bool HasMessage => (Problem ?? Error ?? CloseWarning ?? Updates?.Ready) is not null;
     public bool ShowSignIn => _engine is not null && User is null && !IsConnecting;
     public bool IsReady => User is { MustChangePassword: false };
     public bool CanFileDocuments => Can(Permissions.FileDocuments);
     public bool CanManageUsers => Can(Permissions.ManageUsers);
     public bool CanManageDepartments => Can(Permissions.ManageDepartments);
     public bool CanManageSettings => Can(Permissions.ManageSettings);
-    public string PageTitle => Page switch { Page.Files => "Files and history", Page.Filing => "To file", Page.People => "People and roles", Page.Departments => "Departments and types", _ => Page.ToString() };
+    public bool CanSeeHistory => Can(Permissions.SeeHistory);
+    public string PageTitle => Page switch { Page.History => "Activity history", Page.Files => "Files and history", Page.Filing => "To file", Page.People => "People and roles", Page.Departments => "Departments and types", _ => Page.ToString() };
     public string PageHint => Page switch
     {
         Page.Home => "What is due, and the files you use most",
         Page.Cases => "Notices, replies, hearings, orders and appeals",
+        Page.Calendar => "Replies, hearings, payments, stays and other dates",
+        Page.History => "Who did what, on every PC. Nobody can change this list.",
         Page.Files => "Find a filed document and see every version of it",
         Page.Filing => "New files from the folders you watch. You can also drop files or Outlook attachments on this window.",
         Page.Activity => "What Fincubed Vault is doing on this PC",
         Page.People => "Who can sign in, and what each role allows",
         Page.Departments => "The choices in the filing popup",
-        _ => "The folders on this PC, and the nightly backup",
+        _ => "The folders on this PC, backups and updates",
     };
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
@@ -205,6 +231,8 @@ public partial class MainViewModel : ViewModelBase
     private void Go(Page page)
     {
         Page = page;
+        if (page == Page.Calendar) _ = Calendar!.OpenAsync();
+        if (page == Page.History) _ = History!.OpenAsync();
         if (page == Page.People) _ = People!.LoadAsync();
         if (page == Page.Settings && CanManageSettings) _ = Settings!.LoadBackupsAsync();
         if (page is Page.Cases or Page.Home) _ = Cases!.LoadAsync();
@@ -316,7 +344,7 @@ public partial class MainViewModel : ViewModelBase
             _signedInAs = null;
             return;
         }
-        if ((Page == Page.People && !CanManageUsers) || (Page == Page.Departments && !CanManageDepartments)) Page = Page.Home;
+        if ((Page == Page.People && !CanManageUsers) || (Page == Page.History && !CanSeeHistory) || (Page == Page.Departments && !CanManageDepartments)) Page = Page.Home;
         if (_signedInAs == User!.Id) return;
         _signedInAs = User.Id;
         Error = null;

@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+             x:Class="FileVault.Views.AuditView" x:DataType="vm:AuditViewModel">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Classes="notice danger" Margin="0,0,0,12" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+        <Border Classes="card list">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="12" Spacing="8">
+                    <TextBox Text="{Binding Search}" PlaceholderText="Search what was done" AutomationProperties.Name="Search the history" />
+                    <Grid ColumnDefinitions="*,8,*,8,*,8,*,8,Auto">
+                        <ComboBox ItemsSource="{Binding Areas}" SelectedIndex="{Binding AreaIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="Kind of activity">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:Choice"><TextBlock Classes="cut" Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" HorizontalAlignment="Stretch" AutomationProperties.Name="Person">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="core:PersonInfo"><TextBlock Classes="cut" Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <CalendarDatePicker Grid.Column="4" SelectedDate="{Binding FromDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" PlaceholderText="From date" AutomationProperties.Name="From date" />
+                        <CalendarDatePicker Grid.Column="6" SelectedDate="{Binding ToDate}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" PlaceholderText="To date" AutomationProperties.Name="To date" />
+                        <Button Grid.Column="8" Content="Clear" Command="{Binding ClearCommand}" />
+                    </Grid>
+                </StackPanel>
+                <Button DockPanel.Dock="Bottom" Content="Show older" Margin="12" HorizontalAlignment="Center" IsVisible="{Binding HasMore}" IsEnabled="{Binding !IsLoading}" Command="{Binding MoreCommand}" />
+                <Panel>
+                    <TextBlock Classes="empty" Text="Nothing matches." IsVisible="{Binding IsEmpty}" />
+                    <ScrollViewer>
+                        <ItemsControl Classes="rows" ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AuditRow">
+                                    <Grid ColumnDefinitions="150,*,220">
+                                        <TextBlock Classes="quiet" Text="{Binding Time}" />
+                                        <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                                            <TextBlock Classes="wrap" Text="{Binding Info.Description}" />
+                                            <ItemsControl ItemsSource="{Binding Changes}" IsVisible="{Binding HasChanges}">
+                                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="quiet wrap" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Classes="quiet cut" Text="{Binding Who}" ToolTip.Tip="{Binding Who}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Panel>
+            </DockPanel>
+        </Border>
+    </DockPanel>
+</UserControl>

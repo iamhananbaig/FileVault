@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\CaseController;
@@ -37,6 +38,7 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/rounds/{round}/submission', [CaseController::class, 'submission']);
         Route::post('/rounds/{round}/submit', [CaseController::class, 'submit'])->middleware('permission:cases.submit');
         Route::post('/hearings/{hearing}/submit', [HearingController::class, 'submit'])->middleware('permission:cases.submit');
+        Route::get('/due-dates/calendar', [DueDateController::class, 'calendar']);
         Route::apiResource('due-dates', DueDateController::class)->only(['index']);
         Route::middleware('permission:cases.manage')->group(function () {
             Route::apiResource('cases', CaseController::class)->only(['store', 'update']);
@@ -90,6 +92,8 @@ Route::middleware('auth:api')->group(function () {
             Route::apiResource('users', UserController::class)->only(['index', 'store', 'update']);
             Route::apiResource('roles', RoleController::class)->except('show');
         });
+
+        Route::get('/audit', [AuditController::class, 'index'])->middleware('permission:audit.view');
 
         Route::middleware('permission:settings.manage')->group(function () {
             Route::apiResource('devices', DeviceController::class)->only(['index', 'update']);

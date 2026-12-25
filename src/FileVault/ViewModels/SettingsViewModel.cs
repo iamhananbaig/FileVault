@@ -18,6 +18,9 @@ public partial class SettingsViewModel(VaultEngine engine, IStartup? startup = n
 {
     public FoldersViewModel Folders { get; } = new(engine);
 
+    /// <summary>Set by the main window, which also shows when an update is ready.</summary>
+    public UpdatesViewModel? Updates { get; set; }
+
     public bool CanStartWithWindows => startup is not null;
 
     [ObservableProperty]

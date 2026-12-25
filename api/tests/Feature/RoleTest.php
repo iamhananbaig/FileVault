@@ -30,6 +30,7 @@ class RoleTest extends TestCase
             'departments.manage' => ['post', '/departments'],
             'users.manage' => ['get', '/users'],
             'settings.manage' => ['patch', '/settings'],
+            'audit.view' => ['get', '/audit'],
         ];
         foreach (array_keys($routes) as $held) {
             $token = $this->having([$held], "{$held}@test.local");
@@ -61,7 +62,7 @@ class RoleTest extends TestCase
 
     public function test_an_admin_adds_changes_and_deletes_roles(): void
     {
-        $this->as()->getJson('/api/v1/roles')->assertJsonCount(8, 'permissions')->assertJsonPath('roles.0.name', 'Admin')->assertJsonCount(8, 'roles.0.permissions');
+        $this->as()->getJson('/api/v1/roles')->assertJsonCount(9, 'permissions')->assertJsonPath('roles.0.name', 'Admin')->assertJsonCount(9, 'roles.0.permissions');
         $id = $this->as()->postJson('/api/v1/roles', ['name' => 'Reader', 'permissions' => []])->assertCreated()->json('id');
         $this->as()->postJson('/api/v1/roles', ['name' => 'Reader', 'permissions' => []])->assertJsonValidationErrors('name');
         $this->as()->postJson('/api/v1/roles', ['name' => 'X', 'permissions' => ['made.up']])->assertUnprocessable();

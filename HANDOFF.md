@@ -42,6 +42,7 @@ The user tries it out, then follows `PILOT.md` (phase 6). Folders and starting w
 - Real Outlook was never tried. Drag was tested with stand-in data.
 - `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.
 - The user has set a backup key on this PC. The server on Linux needs the same public key.
+- Updating was tested for real with a portable copy, from 0.9.1 to 0.9.2 out of a local folder. Not tested yet: the Setup program itself, and updates from GitHub, because no release is published there.
 - Restoring from the app was tested on SQLite through the app, and on MySQL through the API tests. Never on the real database.
 
 ## Limits

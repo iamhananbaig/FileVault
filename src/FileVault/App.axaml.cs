@@ -20,6 +20,12 @@ public partial class App : Application
     /// <summary>Set while the app runs. Starting Fincubed Vault a second time calls it, on a background thread.</summary>
     internal static Action? ShowRequested { get; private set; }
 
+    /// <summary>Set when an update must be installed after Fincubed Vault has fully closed.</summary>
+    internal static bool UpdateWanted { get; private set; }
+
+    /// <summary>Set at the start, on Windows.</summary>
+    internal static IUpdates? Updates { get; set; }
+
     /// <summary>Set when Fincubed Vault must start again after it has fully closed.</summary>
     internal static bool RestartWanted { get; private set; }
 
@@ -39,7 +45,7 @@ public partial class App : Application
             {
                 var paths = OperatingSystem.IsWindows() ? FolderSettings.Load(VaultPaths.OwnFolder) : null;
                 engine = OperatingSystem.IsWindows() && paths is not null ? CreateEngine(paths, desktop.Args?.Contains(IStartup.SpeedTestArgument) == true) : null;
-                main = !OperatingSystem.IsWindows() ? new MainViewModel() : engine is null ? new MainViewModel(new FoldersViewModel(VaultPaths.OwnFolder)) : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null);
+                main = !OperatingSystem.IsWindows() ? new MainViewModel() : engine is null ? new MainViewModel(new FoldersViewModel(VaultPaths.OwnFolder)) : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null, Updates);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -128,6 +134,11 @@ public partial class App : Application
             RestartWanted = true;
             Quit();
         };
+        main.UpdateRequested += () =>
+        {
+            UpdateWanted = true;
+            Quit();
+        };
         ShowRequested = () => Dispatcher.UIThread.Post(ShowWindow);
 
         void ShowWindow()
@@ -150,6 +161,7 @@ public partial class App : Application
 
         engine.Start();
         _ = main.ConnectAsync();
+        _ = main.Updates!.KeepCheckingAsync(TimeSpan.FromHours(4));
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

@@ -5,11 +5,14 @@
     <Nullable>enable</Nullable>
     <AssemblyTitle>Fincubed Vault</AssemblyTitle>
     <Product>Fincubed Vault</Product>
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <UpdateSource Condition="'$(UpdateSource)' == ''">https://github.com/iamhananbaig/FileVault</UpdateSource>
     <ApplicationIcon>Assets\filevault.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="UpdateSource" Value="$(UpdateSource)" />
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 

@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
+             x:Class="FileVault.Views.CalendarView" x:DataType="vm:CalendarViewModel" x:Name="Root">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="8">
+            <Border Classes="notice danger" Margin="0,0,0,8" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Error}" /></Border>
+            <Border Classes="notice danger" Margin="0,0,0,8" IsVisible="{Binding Cases.Error, Converter={x:Static ObjectConverters.IsNotNull}}"><TextBlock Classes="wrap" Text="{Binding Cases.Error}" /></Border>
+        </StackPanel>
+        <Grid ColumnDefinitions="*,20,290">
+            <Border Classes="card" Padding="12">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,Auto,*,180" Margin="0,0,0,12">
+                        <Button Classes="icon" Command="{Binding PreviousCommand}" AutomationProperties.Name="Previous month" ToolTip.Tip="Previous month"><Path Classes="icon" Data="{StaticResource IconLeft}" /></Button>
+                        <Button Grid.Column="1" Classes="icon" Margin="4,0" Command="{Binding NextCommand}" AutomationProperties.Name="Next month" ToolTip.Tip="Next month"><Path Classes="icon" Data="{StaticResource IconRight}" /></Button>
+                        <Button Grid.Column="2" Content="Today" Command="{Binding TodayCommand}" />
+                        <TextBlock Grid.Column="3" Classes="heading cut" Margin="12,0" VerticalAlignment="Center" Text="{Binding Title}" />
+                        <ComboBox Grid.Column="4" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" HorizontalAlignment="Stretch" AutomationProperties.Name="Person">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="core:PersonInfo"><TextBlock Classes="cut" Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding WeekDays}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="7" Margin="0,0,4,0" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Classes="quiet" Margin="8,0,0,4" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding Days}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="7" Rows="6" Margin="0,0,4,0" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CalendarDay">
+                                <Button Classes="day" Classes.other="{Binding IsOtherMonth}" Classes.chosen="{Binding IsSelected}" AutomationProperties.Name="{Binding Spoken}"
+                                        Command="{Binding #Root.((vm:CalendarViewModel)DataContext).SelectCommand}" CommandParameter="{Binding}">
+                                    <StackPanel Spacing="2">
+                                        <Border Classes="number" Classes.today="{Binding IsToday}"><TextBlock Text="{Binding Number}" /></Border>
+                                        <ItemsControl ItemsSource="{Binding Shown}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:CalendarEntry">
+                                                    <Border Classes="badge entry" Classes.danger="{Binding IsLate}" Classes.warn="{Binding IsSoon}" Classes.good="{Binding IsDone}" ToolTip.Tip="{Binding Tip}"><TextBlock Classes="cut" Text="{Binding Title}" /></Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Classes="quiet" FontSize="11" Text="{Binding More}" IsVisible="{Binding More, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="2" Classes="card" Padding="16">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Classes="heading wrap" Margin="0,0,0,12" Text="{Binding Selected.Heading}" />
+                    <Panel>
+                        <TextBlock Classes="quiet wrap" Text="Nothing on this day." IsVisible="{Binding !Selected.Entries.Count}" />
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding Selected.Entries}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CalendarEntry">
+                                        <StackPanel Spacing="4" Margin="0,0,0,20">
+                                            <Border Classes="badge" HorizontalAlignment="Left" Classes.danger="{Binding IsLate}" Classes.warn="{Binding IsSoon}" Classes.good="{Binding IsDone}"><TextBlock Text="{Binding State}" /></Border>
+                                            <TextBlock Classes="strong wrap" Text="{Binding Title}" />
+                                            <TextBlock Classes="quiet wrap" Text="{Binding Row.Who}" />
+                                            <TextBlock Classes="quiet wrap" Text="{Binding Row.Extended}" IsVisible="{Binding Row.Extended, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="Open case" Margin="0,0,8,0" IsVisible="{Binding Row.HasCase}" CommandParameter="{Binding Row}" Command="{Binding #Root.((vm:CalendarViewModel)DataContext).OpenCaseCommand}" />
+                                                <Button Content="Mark as done" IsVisible="{Binding Row.CanChange}" CommandParameter="{Binding Row}" Command="{Binding Row.Owner.FinishDueCommand}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Panel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>
