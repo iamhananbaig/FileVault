@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using FileVault.Core;
 using FileVault.ViewModels;
 using FileVault.Views;
@@ -15,6 +16,9 @@ namespace FileVault;
 
 public partial class App : Application
 {
+    /// <summary>Set while the app runs. Starting File Vault a second time calls it, on a background thread.</summary>
+    internal static Action? ShowRequested { get; private set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -57,31 +61,62 @@ public partial class App : Application
         _ => ThemeVariant.Default,
     };
 
-    private static void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
+    private void Run(VaultEngine engine, MainViewModel main, Window window, IClassicDesktopStyleApplicationLifetime desktop)
     {
         main.AskRequested += popup => new FilingWindow(popup).Show();
         main.ReminderRequested += reminder =>
         {
-            reminder.ShowRequested += () =>
-            {
-                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-                window.Activate();
-            };
+            reminder.ShowRequested += ShowWindow;
             new ReminderWindow(reminder).Show();
         };
         main.NoticesRequested += notices => new NoticesWindow(notices).Show();
         if (OperatingSystem.IsWindows()) AcceptDrops(main, window);
         main.ChangelogRequested += popup => new ChangelogWindow(popup).Show();
 
-        // Covers closing the window, and Windows shutting down (P9).
-        var closing = false;
-        main.CloseConfirmed += () =>
+        // Closing the window only hides it: files are versioned as long as File Vault runs in the tray.
+        var quitting = false;
+        window.Closing += (_, e) =>
         {
-            closing = true;
-            window.Close();
+            if (quitting || e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;
+            e.Cancel = true;
+            window.Hide();
         };
-        window.Closing += (_, e) => e.Cancel = !closing && !main.CanClose();
-        desktop.ShutdownRequested += (_, e) => e.Cancel = !closing && !main.CanClose();
+        // Covers quitting from the tray, and Windows shutting down (P9).
+        desktop.ShutdownRequested += (_, e) =>
+        {
+            if (quitting || main.CanClose()) return;
+            e.Cancel = true;
+            ShowWindow();
+        };
+        var tray = new TrayIcon { Icon = window.Icon, ToolTipText = "File Vault" };
+        var open = new NativeMenuItem("Open File Vault");
+        open.Click += (_, _) => ShowWindow();
+        var quit = new NativeMenuItem("Quit");
+        quit.Click += (_, _) =>
+        {
+            if (main.CanClose()) Quit();
+            else ShowWindow(); // It says how many files are waiting.
+        };
+        tray.Menu = [open, quit];
+        tray.Clicked += (_, _) => ShowWindow();
+        TrayIcon.SetIcons(this, [tray]);
+        main.CloseConfirmed += Quit;
+        ShowRequested = () => Dispatcher.UIThread.Post(ShowWindow);
+
+        void ShowWindow()
+        {
+            window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        void Quit()
+        {
+            quitting = true;
+            tray.IsVisible = false; // Otherwise Windows leaves the icon there until the mouse passes over it.
+            desktop.Shutdown();
+        }
+
         // An unfinished copy is never counted as a version, so it is safe not to wait for long.
         desktop.Exit += (_, _) => engine.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
 

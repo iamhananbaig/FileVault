@@ -27,6 +27,7 @@ The user tries it out, then the tests listed under Waiting. Phase 6 is the pilot
 
 ## Known gaps
 
+- Starting with Windows (in the spec) is not built. It changes a Windows setting, so the user must agree first. The tray is built.
 - A new annex must first be filed, then added to the reply from the vault.
 - Real Outlook was never tried. Drag was tested with stand-in data.
 - `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.
