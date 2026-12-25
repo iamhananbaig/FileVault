@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DocumentTypeController;
 use App\Http\Controllers\Api\DueDateController;
 use App\Http\Controllers\Api\FileController;
+use App\Http\Controllers\Api\HearingController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\SettingController;
@@ -35,6 +36,7 @@ Route::middleware('auth:api')->group(function () {
         Route::apiResource('cases', CaseController::class)->only(['index', 'show']);
         Route::get('/rounds/{round}/submission', [CaseController::class, 'submission']);
         Route::post('/rounds/{round}/submit', [CaseController::class, 'submit'])->middleware('permission:cases.submit');
+        Route::post('/hearings/{hearing}/submit', [HearingController::class, 'submit'])->middleware('permission:cases.submit');
         Route::apiResource('due-dates', DueDateController::class)->only(['index']);
         Route::middleware('permission:cases.manage')->group(function () {
             Route::apiResource('cases', CaseController::class)->only(['store', 'update']);
@@ -44,6 +46,14 @@ Route::middleware('auth:api')->group(function () {
             Route::delete('/case-files/{caseFile}', [CaseController::class, 'removeFile']);
             Route::post('/rounds/{round}/annexes', [CaseController::class, 'addAnnexes']);
             Route::put('/rounds/{round}/annexes', [CaseController::class, 'orderAnnexes']);
+            Route::post('/cases/{case}/hearings', [HearingController::class, 'store']);
+            Route::patch('/hearings/{hearing}', [HearingController::class, 'update']);
+            Route::post('/hearings/{hearing}/result', [HearingController::class, 'result']);
+            Route::post('/hearings/{hearing}/annexes', [CaseController::class, 'addHearingAnnexes']);
+            Route::put('/hearings/{hearing}/annexes', [CaseController::class, 'orderHearingAnnexes']);
+            Route::post('/cases/{case}/orders', [HearingController::class, 'storeOrder']);
+            Route::post('/orders/{order}/next-step', [HearingController::class, 'nextStep']);
+            Route::post('/orders/{order}/appeal', [HearingController::class, 'appeal']);
             Route::patch('/annexes/{annex}', [CaseController::class, 'renameAnnex']);
             Route::delete('/annexes/{annex}', [CaseController::class, 'removeAnnex']);
             Route::apiResource('due-dates', DueDateController::class)->only(['store', 'update']);

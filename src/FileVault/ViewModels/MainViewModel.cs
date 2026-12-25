@@ -31,6 +31,7 @@ public partial class MainViewModel : ViewModelBase
     private int _refreshWaiting;
     private bool _asking;
     private bool _noticesShown;
+    private FilingViewModel? _popup;
     private long? _signedInAs;
 
     /// <summary>Used by the designer, and when File Vault cannot start.</summary>
@@ -168,7 +169,7 @@ public partial class MainViewModel : ViewModelBase
     public string PageHint => Page switch
     {
         Page.Home => "What is due, and the files you use most",
-        Page.Cases => "Notices, replies and their due dates",
+        Page.Cases => "Notices, replies, hearings, orders and appeals",
         Page.Files => "Find a filed document and see every version of it",
         Page.Filing => "New files from the folders you watch. You can also drop files or Outlook attachments on this window.",
         Page.Activity => "What File Vault is doing on this PC",
@@ -256,7 +257,7 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Takes files dropped on the window. Saving them happens off the screen's thread.</summary>
     public async Task AcceptDropAsync(IReadOnlyList<DroppedFile> files) 
     {
-        if (Page != Page.Cases || !Cases!.IsAddingAnnexes)
+        if (Page != Page.Cases || !Cases!.TakesFiles)
         {
             Error = await Task.Run(() => _engine!.Downloads.Accept(files));
             return;
@@ -348,11 +349,12 @@ public partial class MainViewModel : ViewModelBase
             changelog.Closed += Answered;
             ChangelogRequested?.Invoke(changelog);
         }
-        else if (next is string path && File.Exists(path))
+        else if (next is string path && _engine!.Downloads.Unfiled.Contains(path, StringComparer.OrdinalIgnoreCase))
         {
             await Departments!.LoadAsync(); // Picks up changes made on the other PC. If it fails, the last list is used.
             var popup = new FilingViewModel(_engine!, path, Departments.All, Page == Page.Cases ? Cases!.Details?.Info.Id : null);
             popup.Closed += Answered;
+            _popup = popup;
             _ = popup.LoadCasesAsync();
             AskRequested?.Invoke(popup);
         }
@@ -363,6 +365,7 @@ public partial class MainViewModel : ViewModelBase
 
         void Answered()
         {
+            _popup = null;
             _asking = false;
             AskNext();
         }
@@ -392,6 +395,7 @@ public partial class MainViewModel : ViewModelBase
             i.Message ?? i.Reserved?.RelativePath, i.State == FilingState.Failed)).ToList();
         Cases!.ShowQueue(engine.Queue.Items);
         Unfiled = engine.Downloads.Unfiled.Select(p => new UnfiledRow(p, Path.GetFileName(p), Path.GetFileName(Path.GetDirectoryName(p)!))).ToList();
+        _popup?.CloseIfDone(engine.Downloads.Unfiled);
         UnfiledBadge = Unfiled.Count == 0 ? null : Unfiled.Count.ToString();
         Watched = engine.Versions.Files.Select(f => new FileRow(f.Name, Describe(f.State), f.Version == 0 ? "" : $"Version {f.Version}")).ToList();
         Activity = engine.Logs.Activity.Recent;

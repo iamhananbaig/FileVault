@@ -28,7 +28,7 @@
                     <TextBox Text="{Binding NewType}" PlaceholderText="Type name" AutomationProperties.Name="New type name" />
                     <Button Grid.Column="2" Classes="accent" Content="Add" Command="{Binding AddTypeCommand}" />
                 </Grid>
-                <TextBlock DockPanel.Dock="Bottom" Classes="quiet wrap" Margin="12,0" Text="Types called Notice, Working, Reply or Proof also ask for a case in the filing popup." />
+                <TextBlock DockPanel.Dock="Bottom" Classes="quiet wrap" Margin="12,0" Text="Types called Notice, Working, Reply, Proof, Order, Appeal or Stay also ask for a case in the filing popup." />
                 <ListBox ItemsSource="{Binding Types}"><ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:NameRow">
                     <Grid ColumnDefinitions="*,Auto,Auto">

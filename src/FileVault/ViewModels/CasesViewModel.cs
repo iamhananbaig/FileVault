@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,9 +13,9 @@ using FileVault.Core;
 namespace FileVault.ViewModels;
 
 /// <summary>The form open on the cases page. Only one at a time, so it is always clear what Save does.</summary>
-public enum CaseForm { None, NewCase, AddFiles, Move, Submit, Extend, DueDate }
+public enum CaseForm { None, NewCase, AddFiles, Move, Submit, Extend, DueDate, Hearing, HearingDetails, HearingResult, SubmitPapers, Order, NextStep, Appeal }
 
-/// <summary>Cases, their rounds and due dates (C3 to C5, T1 to T13). The user enters every date.</summary>
+/// <summary>Cases, their rounds and due dates (C3 to C5, T1 to T13), with hearings, orders and appeals (H1 to H10). The user enters every date.</summary>
 public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel departments) : ViewModelBase
 {
     private int _searchNumber;
@@ -23,7 +24,10 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private bool _reloading;
     private RoundRow? _round;
     private CaseFileRow? _file;
+    private CasePlace? _place;
     private DueRow? _due;
+    private HearingRow? _hearing;
+    private OrderRow? _order;
 
     [ObservableProperty]
     public partial string Search { get; set; } = "";
@@ -44,7 +48,15 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     [ObservableProperty]
     public partial IReadOnlyList<RoundRow> Rounds { get; set; } = [];
 
-    /// <summary>Files in the case but in no round.</summary>
+    /// <summary>Rounds, hearings and orders together, newest first.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<object> Timeline { get; set; } = [];
+
+    /// <summary>This case and the appeals linked to it. Empty when there are none.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<ChainRow> Chain { get; set; } = [];
+
+    /// <summary>Files in the case but in no round or hearing.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<CaseFileRow> OtherFiles { get; set; } = [];
 
@@ -83,7 +95,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     [ObservableProperty] public partial IReadOnlyList<TypeChoice> AnnexTypes { get; set; } = [];
     [ObservableProperty] public partial TypeChoice? AnnexType { get; set; }
 
-    /// <summary>Annexes on their way to the vault, or that could not be filed.</summary>
+    /// <summary>Case files on their way to the vault, or that could not be filed.</summary>
     [ObservableProperty] public partial string? AnnexStatus { get; set; }
     [ObservableProperty] public partial LabelChoice? Label { get; set; }
     [ObservableProperty] public partial IReadOnlyList<RoundChoice> RoundChoices { get; set; } = [];
@@ -94,6 +106,26 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     [ObservableProperty] public partial CaseFileRow? Reply { get; set; }
     [ObservableProperty] public partial bool LacksProof { get; set; }
     [ObservableProperty] public partial bool SubmitWithoutProof { get; set; }
+
+    // Hearings
+    [ObservableProperty] public partial TimeSpan? Time { get; set; }
+    [ObservableProperty] public partial string Place { get; set; } = "";
+    [ObservableProperty] public partial string Officer { get; set; } = "";
+    [ObservableProperty] public partial string Attendees { get; set; } = "";
+    [ObservableProperty] public partial string Notes { get; set; } = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsAdjourned), nameof(AsksDocuments))] public partial Choice? Result { get; set; }
+
+    // Orders and appeals
+    [ObservableProperty] public partial string OrderNo { get; set; } = "";
+    [ObservableProperty] public partial DateTime? OrderDate { get; set; }
+    [ObservableProperty] public partial DateTime? ReceivedOn { get; set; }
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AsksRoundDue))] public partial Choice? OrderResult { get; set; }
+    [ObservableProperty] public partial string Amount { get; set; } = "";
+    [ObservableProperty] public partial IReadOnlyList<CaseFileRow> OrderFiles { get; set; } = [];
+    [ObservableProperty] public partial CaseFileRow? OrderFile { get; set; }
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AsksStepDate))] public partial Choice? Step { get; set; }
+    [ObservableProperty] public partial string Forum { get; set; } = "";
+    [ObservableProperty] public partial bool IsStay { get; set; }
 
     // Dates
     [ObservableProperty] public partial DateTime? Date { get; set; }
@@ -106,7 +138,17 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     public bool IsEmpty => !HasDetails && !HasForm;
     public IReadOnlyList<LabelChoice> Labels => LabelChoice.All;
     /// <summary>Files dropped on the window go into the form then, instead of each opening a popup.</summary>
-    public bool IsAddingAnnexes => Form == CaseForm.AddFiles && PicksAreAnnexes;
+    public bool TakesFiles => Form is CaseForm.AddFiles or CaseForm.Order;
+
+    public IReadOnlyList<Choice> Results { get; } = [new("adjourned", "Adjourned to another date"), new("documents", "More documents asked for"), new("awaited", "Order awaited")];
+    public IReadOnlyList<Choice> OrderResults { get; } = new[] { "for us", "partly", "against us", "sent back" }.Select(r => new Choice(r, OrderRow.Name(r))).ToList();
+    public IReadOnlyList<Choice> Steps { get; } = [new("pay", "Pay"), new("appeal", "Appeal"), new("close", "Close the case")];
+    public bool IsAdjourned => Result?.Key == "adjourned";
+    public bool AsksDocuments => Result?.Key == "documents";
+    public bool AsksStepDate => Step?.Key is "pay" or "appeal";
+
+    /// <summary>An appeal order that sends the matter back starts a new round in the original case (H9).</summary>
+    public bool AsksRoundDue => OrderResult?.Key == "sent back" && Details?.Info.ParentCaseId is not null;
     public bool HasForm => Form != CaseForm.None;
     public bool HasDetails => Details is not null;
     public bool IsClosed => Details?.Info.Status == "Closed";
@@ -169,7 +211,14 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
             if (Selected is not null && Selected.Info.Id != id) return; // Another case was chosen meanwhile.
             CaseDueDates = details.DueDates.Select(d => new DueRow(d, this)).ToList();
             Rounds = details.RoundDetails.Select(r => new RoundRow(r, CaseDueDates.FirstOrDefault(d => d.Info.RoundId == r.Id && !d.Info.IsDone), CanManage, MaySubmit, this)).ToList();
-            OtherFiles = details.Files.Select(f => new CaseFileRow(f, null, CanManage, this)).ToList();
+            OtherFiles = details.Files.Select(f => new CaseFileRow(f, null, null, CanManage, this)).ToList();
+            var files = details.Files.Concat(details.RoundDetails.SelectMany(r => r.Files)).Concat(details.Hearings.SelectMany(h => h.Files)).ToList();
+            Timeline = Rounds.Select(r => (At: r.Info.ReceivedOn.ToDateTime(TimeOnly.MinValue), Row: (object)r))
+                .Concat(details.Hearings.Select(h => (h.StartsAt, (object)new HearingRow(h, CanManage, MaySubmit, this))))
+                // An order comes after a hearing on the same day.
+                .Concat(details.Orders.Select(o => (o.ReceivedOn.ToDateTime(TimeOnly.MaxValue), (object)new OrderRow(o, files.FirstOrDefault(f => f.File.Id == o.FileId), CanManage, this))))
+                .OrderByDescending(e => e.Item1).Select(e => e.Item2).ToList();
+            Chain = details.Chain.Count < 2 ? [] : details.Chain.Select(c => new ChainRow(c, c.Id == details.Id, this)).ToList();
             Details = new CaseRow(details);
         }
         catch (ApiException error)
@@ -216,32 +265,39 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     [RelayCommand]
     private Task ToggleClosedAsync() => SaveAsync(IsClosed ? "Case reopened." : "Case closed.", () => engine.Api.CloseCaseAsync(Details!.Info.Id, !IsClosed, CancellationToken.None));
 
-    /// <summary>Adds vault files to a round, or to the case itself when no round is given.</summary>
+    /// <summary>Adds new or vault files to the case itself.</summary>
     [RelayCommand]
-    private void AddFiles(RoundRow? round)
+    private void AddFiles() => OpenFiles(null, null, "other", "Add files to this case");
+
+    [RelayCommand]
+    private void AddRoundFiles(RoundRow round) => OpenFiles(new CasePlace("", round.Info.Id, null, "", false, []), null, "other", $"Add files to round {round.Info.RoundNo}");
+
+    [RelayCommand]
+    private void AddPapers(HearingRow hearing) => OpenFiles(new CasePlace("", null, hearing.Info.Id, "", false, []), null, "hearing paper", $"Add papers to hearing {hearing.Info.HearingNo}");
+
+    [RelayCommand]
+    private void AddAnnexes(CaseFileRow file) => OpenFiles(file.Place, file, "other", $"Add annexes to {file.Name}");
+
+    private void OpenFiles(CasePlace? place, CaseFileRow? annexesOf, string label, string title)
     {
-        (_round, _file) = (round, null);
-        PicksAreAnnexes = false;
-        Label = LabelChoice.All[^1];
-        Open(CaseForm.AddFiles, round is null ? "Add files to this case" : $"Add files to round {round.Info.RoundNo}");
+        (_place, _file) = (place, annexesOf);
+        PicksAreAnnexes = annexesOf is not null;
+        Label = LabelChoice.All.First(l => l.Key == label);
+        PrepareNewFiles(annexesOf is not null ? "Annex" : label.Split(' ')[0]);
+        Open(CaseForm.AddFiles, title);
         PickSearch = "";
         _ = FindPicksAsync();
     }
 
-    [RelayCommand]
-    private void AddAnnexes(CaseFileRow file)
+    private void PrepareNewFiles(string type)
     {
-        _file = file;
-        PicksAreAnnexes = true;
         NewAnnexes.Clear();
         Date = DateTime.Today;
         AnnexTypes = departments.All.Where(d => d.IsActive).SelectMany(d => d.Types.Where(t => t.IsActive).Select(t => new TypeChoice(t.Id, d.Code, t.Name))).ToList();
-        // The same department as the reply, with a type meant for annexes if there is one.
-        var own = AnnexTypes.Where(t => file.Info.File.RelativePath.StartsWith(t.Department + "/", StringComparison.OrdinalIgnoreCase)).ToList();
-        AnnexType = own.FirstOrDefault(t => t.Name.StartsWith("Annex", StringComparison.OrdinalIgnoreCase)) ?? own.FirstOrDefault(t => t.Name == "Working");
-        Open(CaseForm.AddFiles, $"Add annexes to {file.Name}");
-        PickSearch = "";
-        _ = FindPicksAsync();
+        // The department the case already uses, with a type of that name if there is one.
+        var used = Rounds.SelectMany(r => r.Files).Concat(OtherFiles).FirstOrDefault()?.Info.File.RelativePath.Split('/')[0];
+        var own = AnnexTypes.Where(t => t.Department == used).ToList();
+        AnnexType = own.FirstOrDefault(t => t.Name.StartsWith(type, StringComparison.OrdinalIgnoreCase)) ?? (PicksAreAnnexes ? own.FirstOrDefault(t => t.Name == "Working") : null);
     }
 
     private async Task FindPicksAsync()
@@ -278,45 +334,52 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private void RemoveNewAnnex(NewAnnexRow row) => NewAnnexes.Remove(row);
 
     [RelayCommand]
-    private Task SaveFilesAsync() => SaveAsync(NewAnnexes.Count > 0 && PicksAreAnnexes ? null : "Files added.", async () =>
+    private Task SaveFilesAsync() => SaveAsync(NewAnnexes.Count > 0 ? null : "Files added.", async () =>
     {
         var ids = Picks.Where(p => p.IsPicked).Select(p => p.File.Id).ToList();
-        if (!PicksAreAnnexes)
-        {
-            if (ids.Count == 0) throw new InvalidDataException("Tick at least one file.");
-            await engine.Api.AddCaseFilesAsync(Details!.Info.Id, _round?.Info.Id, Label!.Key, ids, CancellationToken.None);
-            return;
-        }
-
         if (ids.Count + NewAnnexes.Count == 0) throw new InvalidDataException("Choose new files, or tick files in the vault.");
-        if (NewAnnexes.Count > 0 && AnnexType is null) throw new InvalidDataException("Choose a type for the new files.");
-        var date = NewAnnexes.Count > 0 ? Day() : default;
-        if (NewAnnexes.FirstOrDefault(a => !a.Title.Any(char.IsLetterOrDigit)) is { } untitled) throw new InvalidDataException($"Enter a title for {untitled.FileName}.");
-        if (NewAnnexes.FirstOrDefault(a => !File.Exists(a.Path)) is { } gone) throw new InvalidDataException($"{gone.FileName} is no longer there.");
-        var link = new CaseLink("other") { CaseId = Details!.Info.Id, RoundId = _file!.Round!.Id, AnnexOf = _file.Info.File.Id };
+        CheckNewFiles();
         if (ids.Count > 0)
         {
-            await engine.Api.AddAnnexesAsync(link.RoundId.Value, link.AnnexOf.Value, ids, CancellationToken.None);
+            if (PicksAreAnnexes) await engine.Api.AddAnnexesAsync(_place!.Path, _file!.Info.File.Id, ids, CancellationToken.None);
+            else await engine.Api.AddCaseFilesAsync(Details!.Info.Id, _place?.RoundId, _place?.HearingId, Label!.Key, ids, CancellationToken.None);
             foreach (var pick in Picks) pick.IsPicked = false; // So pressing Add again after a problem does not add them twice.
         }
-        // The queue files them one by one in this order, so the letters follow it.
+        FileNew(new CaseLink(PicksAreAnnexes ? "other" : Label!.Key)
+        {
+            CaseId = Details!.Info.Id, RoundId = _place?.RoundId, HearingId = _place?.HearingId, AnnexOf = _file?.Info.File.Id,
+        });
+    });
+
+    private void CheckNewFiles()
+    {
+        if (NewAnnexes.Count == 0) return;
+        if (AnnexType is null) throw new InvalidDataException("Choose a type for the new files.");
+        Day();
+        if (NewAnnexes.FirstOrDefault(a => !a.Title.Any(char.IsLetterOrDigit)) is { } untitled) throw new InvalidDataException($"Enter a title for {untitled.FileName}.");
+        if (NewAnnexes.FirstOrDefault(a => !File.Exists(a.Path)) is { } gone) throw new InvalidDataException($"{gone.FileName} is no longer there.");
+    }
+
+    /// <summary>The queue files them one by one in this order, so annex letters follow it.</summary>
+    private void FileNew(CaseLink link)
+    {
         foreach (var annex in NewAnnexes.ToList())
         {
-            engine.File(annex.Path, AnnexType!.Id, date, annex.Title.Trim(), link);
+            engine.File(annex.Path, AnnexType!.Id, Day(), annex.Title.Trim(), link);
             NewAnnexes.Remove(annex);
         }
-    });
+    }
 
     /// <summary>Called on the screen's thread when the queue changed. New annexes show as soon as they are filed.</summary>
     public void ShowQueue(IReadOnlyList<FilingItem> items)
     {
-        var annexes = items.Where(i => i.Case?.AnnexOf is not null).ToList();
+        var annexes = items.Where(i => i.Case is not null).ToList();
         var waiting = annexes.Count(IsUnfinished);
         var failed = annexes.Count(i => i.State == FilingState.Failed);
         AnnexStatus = waiting + failed == 0 ? null : string.Join(" ", new[]
         {
-            waiting == 0 ? null : $"{waiting} annex{(waiting == 1 ? " is" : "es are")} still being filed.",
-            failed == 0 ? null : $"{failed} annex{(failed == 1 ? "" : "es")} could not be filed. See To file.",
+            waiting == 0 ? null : $"{waiting} file{(waiting == 1 ? " is" : "s are")} still being filed.",
+            failed == 0 ? null : $"{failed} file{(failed == 1 ? "" : "s")} could not be filed. See To file.",
         }.Where(t => t is not null));
         if (waiting < _annexesWaiting && !HasForm) _ = LoadAsync();
         _annexesWaiting = waiting;
@@ -329,7 +392,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     {
         _file = file;
         RoundChoices = [new RoundChoice(null, "No round"), .. Rounds.Where(r => r.IsOpen).Select(r => new RoundChoice(r.Info.Id, r.Title))];
-        TargetRound = RoundChoices.FirstOrDefault(r => r.Id == file.Round?.Id) ?? RoundChoices[^1];
+        TargetRound = RoundChoices.FirstOrDefault(r => r.Id == file.Place?.RoundId) ?? RoundChoices[^1];
         Label = LabelChoice.All.FirstOrDefault(l => l.Key == file.Info.Label);
         Open(CaseForm.Move, $"Move {file.Name}");
     }
@@ -350,11 +413,11 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
 
     private Task MoveAnnexAsync(AnnexRow annex, int step)
     {
-        var order = annex.Round.Annexes.Where(a => a.ParentFileId == annex.Info.ParentFileId).Select(a => a.Id).ToList();
+        var order = annex.Place.Annexes.Where(a => a.ParentFileId == annex.Info.ParentFileId).Select(a => a.Id).ToList();
         var (from, to) = (order.IndexOf(annex.Info.Id), order.IndexOf(annex.Info.Id) + step);
         if (to < 0 || to >= order.Count) return Task.CompletedTask;
         (order[from], order[to]) = (order[to], order[from]);
-        return SaveAsync(null, () => engine.Api.OrderAnnexesAsync(annex.Round.Id, annex.Info.ParentFileId, order, CancellationToken.None));
+        return SaveAsync(null, () => engine.Api.OrderAnnexesAsync(annex.Place.Path, annex.Info.ParentFileId, order, CancellationToken.None));
     }
 
     [RelayCommand]
@@ -364,7 +427,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     private void StartSubmit(RoundRow round)
     {
         _round = round;
-        Replies = round.Files.Where(f => f.Info.Label == "reply").ToList();
+        Replies = round.Files.Where(f => f.Info.Label is "reply" or "appeal").ToList();
         Reply = Replies.LastOrDefault();
         LacksProof = round.Info.Files.All(f => f.Label != "proof");
         SubmitWithoutProof = false;
@@ -374,9 +437,16 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
 
     [RelayCommand]
     private Task SaveSubmitAsync() => SaveAsync("Round submitted. It is now locked, and the reply is marked Final.", () =>
-        engine.Queue.Items.Any(i => IsUnfinished(i) && i.Case?.CaseId == Details!.Info.Id)
-        ? throw new InvalidDataException("Files for this case are still being filed. Submit once they are done, or they would be left out.")
-        : engine.Api.SubmitRoundAsync(_round!.Info.Id, Day(), Reply!.Info.File.Id, SubmitWithoutProof, CancellationToken.None));
+    {
+        CheckNothingWaits();
+        return engine.Api.SubmitRoundAsync(_round!.Info.Id, Day(), Reply!.Info.File.Id, SubmitWithoutProof, CancellationToken.None);
+    });
+
+    private void CheckNothingWaits()
+    {
+        if (engine.Queue.Items.Any(i => IsUnfinished(i) && i.Case?.CaseId == Details!.Info.Id))
+            throw new InvalidDataException("Files for this case are still being filed. Submit once they are done, or they would be left out.");
+    }
 
     [RelayCommand]
     private Task MakeFolderAsync(RoundRow round) => TryDoneAsync(async () =>
@@ -435,6 +505,7 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
     {
         Date = null;
         Reason = "";
+        IsStay = false;
         Open(CaseForm.DueDate, "New due date");
         await TryAsync(LoadPeopleAsync);
     }
@@ -447,7 +518,132 @@ public partial class CasesViewModel(VaultEngine engine, DepartmentsViewModel dep
 
     [RelayCommand]
     private Task SaveDueDateAsync() => SaveAsync("Due date added.", () =>
-        engine.Api.AddDueDateAsync(Details!.Info.Id, null, Reason.Trim(), Day(), Person?.Id ?? throw new InvalidDataException("Choose who is responsible."), CancellationToken.None));
+        engine.Api.AddDueDateAsync(Details!.Info.Id, null, IsStay && Reason.Trim().Length == 0 ? "Stay of recovery ends" : Reason.Trim(), Day(),
+            Person?.Id ?? throw new InvalidDataException("Choose who is responsible."), CancellationToken.None, IsStay ? "stay" : "other"));
+
+    [RelayCommand]
+    private void AddHearing()
+    {
+        (Date, Time) = (null, null);
+        // The same place and people as last time, which is usually right.
+        var last = Timeline.OfType<HearingRow>().FirstOrDefault()?.Info;
+        (Place, Officer, Attendees) = (last?.Place ?? "", last?.Officer ?? "", last?.Attendees ?? "");
+        Open(CaseForm.Hearing, "New hearing");
+    }
+
+    [RelayCommand]
+    private Task SaveHearingAsync() => SaveAsync("Hearing added.", () =>
+        engine.Api.AddHearingAsync(Details!.Info.Id, new NewHearing(Moment(), Text(Place), Text(Officer), Text(Attendees)), CancellationToken.None));
+
+    [RelayCommand]
+    private void EditHearing(HearingRow hearing)
+    {
+        _hearing = hearing;
+        (Place, Officer, Attendees) = (hearing.Info.Place ?? "", hearing.Info.Officer ?? "", hearing.Info.Attendees ?? "");
+        Open(CaseForm.HearingDetails, $"Change hearing {hearing.Info.HearingNo}");
+    }
+
+    [RelayCommand]
+    private Task SaveHearingDetailsAsync() => SaveAsync("Hearing changed.", () => engine.Api.UpdateHearingAsync(_hearing!.Info.Id, Text(Place), Text(Officer), Text(Attendees), CancellationToken.None));
+
+    [RelayCommand]
+    private void RecordResult(HearingRow hearing)
+    {
+        _hearing = hearing;
+        (Result, Notes, Date, Time) = (null, "", null, hearing.Info.StartsAt.TimeOfDay);
+        Open(CaseForm.HearingResult, $"What happened at hearing {hearing.Info.HearingNo}?");
+    }
+
+    [RelayCommand]
+    private Task SaveResultAsync() => SaveAsync("Result recorded.", () => engine.Api.SetHearingResultAsync(_hearing!.Info.Id,
+        Result?.Key ?? throw new InvalidDataException("Choose what happened."), Text(Notes), IsAdjourned ? Moment() : null, AsksDocuments ? Day() : null, CancellationToken.None));
+
+    [RelayCommand]
+    private void StartSubmitPapers(HearingRow hearing)
+    {
+        _hearing = hearing;
+        Date = hearing.Info.StartsAt.Date;
+        Open(CaseForm.SubmitPapers, $"Submit the papers of hearing {hearing.Info.HearingNo}");
+    }
+
+    [RelayCommand]
+    private Task SavePapersAsync() => SaveAsync("Papers submitted. They are now locked.", () =>
+    {
+        CheckNothingWaits();
+        return engine.Api.SubmitHearingAsync(_hearing!.Info.Id, Day(), CancellationToken.None);
+    });
+
+    [RelayCommand]
+    private void AddOrder()
+    {
+        (OrderNo, Amount, OrderDate, ReceivedOn, OrderResult, RoundDue) = ("", "", null, DateTime.Today, null, null);
+        OrderFiles = OtherFiles.Concat(Rounds.SelectMany(r => r.Files)).OrderByDescending(f => f.Info.Label == "order").ToList();
+        OrderFile = OrderFiles.LastOrDefault(f => f.Info.Label == "order" && Timeline.OfType<OrderRow>().All(o => o.Info.FileId != f.Info.File.Id));
+        PicksAreAnnexes = false;
+        PrepareNewFiles("Order");
+        Open(CaseForm.Order, "Record an order");
+    }
+
+    [ObservableProperty] public partial DateTime? RoundDue { get; set; }
+
+    [RelayCommand]
+    private Task SaveOrderAsync() => SaveAsync("Order recorded.", async () =>
+    {
+        if (NewAnnexes.Count > 1) throw new InvalidDataException("Choose one file for the order. Other papers can be added to the case afterwards.");
+        CheckNewFiles();
+        decimal? amount = null;
+        if (Amount.Trim().Length > 0)
+            amount = decimal.TryParse(Amount, NumberStyles.Number, CultureInfo.CurrentCulture, out var number) ? number : throw new InvalidDataException("Enter the amount as a number.");
+        var id = await engine.Api.AddOrderAsync(Details!.Info.Id, new NewOrder(OrderNo.Trim(), Day(OrderDate, "the order date"), Day(ReceivedOn, "the date received"),
+            OrderResult?.Key ?? throw new InvalidDataException("Choose the result."), amount, NewAnnexes.Count > 0 ? null : OrderFile?.Info.File.Id,
+            AsksRoundDue ? Day(RoundDue, "the reply due date for the original case") : null), CancellationToken.None);
+        FileNew(new CaseLink("order") { CaseId = Details!.Info.Id, OrderId = id });
+    });
+
+    [RelayCommand]
+    private void ChooseStep(OrderRow order)
+    {
+        _order = order;
+        (Step, Date) = (null, null);
+        Open(CaseForm.NextStep, $"Next step for order {order.Info.OrderNo}");
+    }
+
+    [RelayCommand]
+    private Task SaveStepAsync() => SaveAsync("Next step saved.", () => engine.Api.SetNextStepAsync(_order!.Info.Id,
+        Step?.Key ?? throw new InvalidDataException("Choose the next step."), AsksStepDate ? Day() : null, CancellationToken.None));
+
+    [RelayCommand]
+    private void StartAppeal(OrderRow order)
+    {
+        _order = order;
+        var info = Details!.Info;
+        (NewTitle, NewCode, NewReference, Forum, Date) = ($"Appeal: {info.Title}", $"{info.ShortCode}-A", "", "", null);
+        // The case's own files are offered first, because most appeals use them again.
+        Picks = Rounds.SelectMany(r => r.Files).Concat(OtherFiles).Where(f => f.Info.File.Id != order.Info.FileId).Select(f => new PickRow(f.Info.File)).ToList();
+        Open(CaseForm.Appeal, $"Appeal order {order.Info.OrderNo}");
+    }
+
+    [RelayCommand]
+    private Task SaveAppealAsync() => SaveAsync("Appeal opened as a case of its own.", async () =>
+    {
+        var id = await engine.Api.AppealAsync(_order!.Info.Id, new NewAppeal(NewTitle.Trim(), NewCode.Trim(), Forum.Trim(), Text(NewReference), Day(),
+            Picks.Where(p => p.IsPicked).Select(p => p.File.Id).ToList()), CancellationToken.None);
+        await LoadAsync();
+        await ShowAsync(id);
+    });
+
+    [RelayCommand]
+    private Task OpenOrderAsync(OrderRow order) => OpenAsync(order.File!.File.RelativePath, null);
+
+    [RelayCommand]
+    private Task ShowAppealAsync(OrderRow order) => ShowAsync(order.Info.AppealCaseId!.Value);
+
+    [RelayCommand]
+    private Task ShowChainAsync(ChainRow row) => ShowAsync(row.Info.Id);
+
+    private string Moment() => $"{Day():yyyy-MM-dd} {Time ?? throw new InvalidDataException("Choose a time."):hh\\:mm}";
+
+    private static DateOnly Day(DateTime? date, string what) => DateOnly.FromDateTime(date ?? throw new InvalidDataException($"Enter {what}."));
 
     private DateOnly Day() => DateOnly.FromDateTime(Date ?? throw new InvalidDataException("Choose a date."));
 

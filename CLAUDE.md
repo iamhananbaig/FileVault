@@ -5,9 +5,9 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 ## Current scope
 
-**Phases 1 (trial), 2 (filing), 3 (versions), 4 (daily use) and 5 (cases) are built, with users and roles.**
+**Phases 1 to 5 and 7 are built, with users and roles.** The user asked for phase 7 (hearings and appeals) before the pilot, on 2026-12-25.
 Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker tests (to be done on Linux). MySQL is tested on this PC. Both must pass before any real use.
-Phase 6 is the pilot, run by the users: see `PILOT.md`. Do not build phase 7 (hearings and appeals) until it has been done.
+Phase 6, the pilot, is run by the users: see `PILOT.md`. Adjust phase 7 to what it shows.
 
 ## File safety: these rules come first
 
@@ -30,6 +30,8 @@ These rules are about the app and its tests. Source code and build output stay i
 - Keep compiled bindings: set `x:DataType` on every view.
 - Colours come only from `Styles/Look.axaml`, once for light and once for dark, through `DynamicResource`. Each page is its own view in `Views/`.
 - API in `api/`: Laravel 13 on PHP 8.4, MySQL in real use, SQLite in tests. Follow the patterns of the user's `pharmacy_soft` project.
+- Case status is `cases.last_event`, set by whatever happened last. The app never works out a legal deadline: every date comes from the user.
+- A due date for a hearing or an order's next step ends only by recording the result or the step.
 - Roles: `App\Models\Role::PERMISSIONS` lists every permission. Saving versions needs none, because refusing it could lose work. Nobody can hand out a permission they lack.
 - Sign-in: 15-minute JWT plus a rotating refresh token. The user and device are checked on every request, so disabling either works at once.
 - Lock the parent row before any plain read in a transaction that gives out names or numbers.

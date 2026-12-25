@@ -301,12 +301,117 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
                 Assert.Equal(["00_Reply.docx", "01_Annex-A.xlsx", "02_Annex-B.xlsx"], Directory.GetFiles(folder).Select(Path.GetFileName).Order());
                 Assert.StartsWith(folder, _vault.Opener.Folders[^1]);
 
+                await HearingsAndAppealsAsync(cases);
+
                 // A further reply starts as a copy and is asked about like any other file.
                 var before = popup;
-                await cases.CopyReplyCommand.ExecuteAsync(cases.Rounds[0].Files[1]);
+                await cases.CopyReplyCommand.ExecuteAsync(cases.Rounds[^1].Files[1]);
                 await TestVault.Until(() => popup != before, "the popup for the copy");
                 Assert.Contains("further reply", ((FilingViewModel)popup!.DataContext!).FileName);
                 popup.Close();
+            }
+
+            async Task HearingsAndAppealsAsync(CasesViewModel cases)
+            {
+                var original = cases.Details!.Info.Id;
+                HearingRow Latest() => cases.Timeline.OfType<HearingRow>().First();
+
+                cases.AddHearingCommand.Execute(null);
+                (cases.Date, cases.Place, cases.Officer, cases.Attendees) = (DateTime.Today.AddDays(9), "PRA office", "Mr Khan", "Sana");
+                await cases.SaveHearingCommand.ExecuteAsync(null);
+                Assert.Equal("Choose a time.", cases.Error);
+                cases.Time = new TimeSpan(10, 30, 0);
+                Save(window, "9a-hearing");
+                await cases.SaveHearingCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal(DateTime.Today.AddDays(9).AddHours(10.5), Latest().Info.StartsAt);
+                Assert.Equal("Hearing fixed", cases.Details!.Info.Status);
+                Assert.False(cases.CaseDueDates.Single(d => d.Info.Kind == "hearing").CanChange);
+
+                // Papers for the hearing: a new file, with an annex from the vault.
+                cases.AddPapersCommand.Execute(Latest());
+                Assert.Equal("hearing paper", cases.Label!.Key);
+                cases.AddNewAnnexes([_vault.Download("Arguments.docx", "arguments")]);
+                cases.AnnexType = cases.AnnexTypes.Single(t => t.Name == "Working");
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                await TestVault.Until(() => cases.AnnexStatus is null && Latest().Files.Count == 1, "the hearing paper");
+                cases.AddAnnexesCommand.Execute(Latest().Files[0]);
+                await TestVault.Until(() => cases.Picks.Count > 2, "the vault files again");
+                cases.Picks.First(p => p.Name.Contains("PRA-Notice")).IsPicked = true;
+                await cases.SaveFilesCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal("A", Assert.Single(Latest().Files[0].Annexes).Info.Letter);
+                cases.StartSubmitPapersCommand.Execute(Latest());
+                await cases.SavePapersCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal("Version 1 was submitted", Latest().Files[0].SentText);
+                Assert.False(Latest().CanAdd);
+
+                cases.RecordResultCommand.Execute(Latest());
+                await cases.SaveResultCommand.ExecuteAsync(null);
+                Assert.Equal("Choose what happened.", cases.Error);
+                cases.Result = cases.Results[0];
+                (cases.Date, cases.Notes) = (DateTime.Today.AddDays(30), "Officer on leave");
+                Save(window, "9b-result");
+                await cases.SaveResultCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Assert.Equal(["Hearing 2", "Hearing 1"], cases.Timeline.OfType<HearingRow>().Select(h => h.Title));
+                Assert.StartsWith("Adjourned to", cases.Timeline.OfType<HearingRow>().Last().Status);
+
+                // An order with its own new file.
+                cases.AddOrderCommand.Execute(null);
+                (cases.OrderNo, cases.OrderDate, cases.Amount, cases.OrderResult) = ("O-15", DateTime.Today, "lots", cases.OrderResults[2]);
+                cases.AddNewAnnexes([_vault.Download("Order 15.pdf", "order")]);
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Equal("Choose a type for the new files.", cases.Error);
+                cases.AnnexType = cases.AnnexTypes.Single(t => t.Name == "Notice");
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Equal("Enter the amount as a number.", cases.Error);
+                cases.Amount = 125000.ToString("N0");
+                Assert.False(cases.AsksRoundDue);
+                Save(window, "9c-order");
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                OrderRow Order() => cases.Timeline.OfType<OrderRow>().Single();
+                await TestVault.Until(() => cases.AnnexStatus is null && Order().HasFile, "the order's file");
+                Assert.True(Order().Info.NeedsNextStep);
+                Assert.Equal(125000m, Order().Info.Amount);
+                Save(window, "9d-timeline");
+
+                cases.ChooseStepCommand.Execute(Order());
+                cases.Step = cases.Steps[1];
+                await cases.SaveStepCommand.ExecuteAsync(null);
+                Assert.Equal("Choose a date.", cases.Error);
+                cases.Date = DateTime.Today.AddDays(28);
+                await cases.SaveStepCommand.ExecuteAsync(null);
+                Assert.False(Order().Info.NeedsNextStep);
+
+                cases.StartAppealCommand.Execute(Order());
+                (cases.Forum, cases.Date) = ("Commissioner Appeals", DateTime.Today.AddDays(28));
+                cases.Picks[0].IsPicked = true;
+                Save(window, "9e-appeal");
+                await cases.SaveAppealCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                await TestVault.Until(() => cases.Details?.Info.ParentCaseId == original && cases.Chain.Count == 2, "the appeal");
+                Assert.Equal(("PRA-Nov26-A", "Appeal due"), (cases.Details!.Info.ShortCode, cases.Details.Info.Status));
+                Assert.Equal(2, cases.OtherFiles.Count);
+
+                // Sent back: the original gets a new round.
+                cases.AddOrderCommand.Execute(null);
+                (cases.OrderNo, cases.OrderDate, cases.OrderResult, cases.OrderFile) = ("A-2", DateTime.Today, cases.OrderResults[3], null);
+                Assert.True(cases.AsksRoundDue);
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Contains("reply due date", cases.Error);
+                cases.RoundDue = DateTime.Today.AddDays(14);
+                await cases.SaveOrderCommand.ExecuteAsync(null);
+                Assert.Null(cases.Error);
+                Save(window, "9f-chain");
+                await cases.ShowChainCommand.ExecuteAsync(cases.Chain[0]);
+                await TestVault.Until(() => cases.Details?.Info.Id == original, "the original case");
+                Assert.Equal("Round 2: sent back by the appeal order", cases.Rounds[0].Title);
+                Assert.Equal("Reply due", cases.Details!.Info.Status);
+                cases.CancelCommand.Execute(null);
             }
 
             async Task<FilingViewModel> AskAsync(string name, string type)

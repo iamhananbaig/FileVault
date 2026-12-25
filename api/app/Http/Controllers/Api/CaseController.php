@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Annex;
 use App\Models\CaseFile;
+use App\Models\CaseOrder;
 use App\Models\CaseRecord;
 use App\Models\CaseRound;
 use App\Models\Document;
+use App\Models\Hearing;
 use App\Models\Version;
 use App\Services\CaseService;
 use App\Support\Audit;
@@ -49,10 +51,11 @@ class CaseController extends Controller
                 foreach (preg_split('/\s+/', trim($text)) as $word) {
                     $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
                     $q->where(function ($q) use ($like) {
-                        foreach (['title', 'short_code', 'authority', 'tax_type', 'tax_period', 'reference_no'] as $column) {
+                        foreach (['title', 'short_code', 'authority', 'tax_type', 'tax_period', 'reference_no', 'forum'] as $column) {
                             $q->orWhereRaw("{$column} like ? escape '!'", [$like]);
                         }
                         $q->orWhereHas('rounds', fn ($q) => $q->whereRaw("notice_no like ? escape '!'", [$like]));
+                        $q->orWhereHas('orders', fn ($q) => $q->whereRaw("order_no like ? escape '!'", [$like]));
                     });
                 }
             })
@@ -62,11 +65,20 @@ class CaseController extends Controller
     /** Everything the case screen shows, newest round first (T3). */
     public function show(CaseRecord $case): array
     {
-        $case->load(['owner', 'rounds.annexes.file', 'rounds.annexes.submittedVersion.creator', 'rounds.replyVersion.creator', 'links.file', 'dueDates.person', 'dueDates.case', 'dueDates.file']);
-        $file = fn (CaseFile $l) => ['link_id' => $l->id, 'label' => $l->label, 'file' => $l->file->summary()];
+        $case->load(['owner', 'rounds.annexes.file', 'rounds.annexes.submittedVersion.creator', 'rounds.replyVersion.creator', 'links.file', 'links.submittedVersion.creator', 'hearings.annexes.file', 'hearings.annexes.submittedVersion.creator', 'orders.appeal', 'dueDates.person', 'dueDates.case', 'dueDates.file']);
+        $file = fn (CaseFile $l) => ['link_id' => $l->id, 'label' => $l->label, 'file' => $l->file->summary(), 'submitted_version' => $l->submittedVersion?->summary()];
+        $annex = fn (Annex $a) => [
+            'id' => $a->id,
+            'parent_file_id' => $a->parent_file_id,
+            'letter' => Annex::letter($a->position),
+            'title' => $a->title,
+            'file' => $a->file->summary(),
+            'submitted_version' => $a->submittedVersion?->summary(),
+        ];
+        $day = fn ($date) => $date ? substr((string) $date, 0, 10) : null;
 
         return $case->summary() + [
-            'files' => $case->links->whereNull('round_id')->map($file)->values(),
+            'files' => $case->links->whereNull('round_id')->whereNull('hearing_id')->map($file)->values(),
             'due_dates' => $case->dueDates->map->summary(),
             'round_details' => $case->rounds->map(fn (CaseRound $r) => [
                 'id' => $r->id,
@@ -77,15 +89,24 @@ class CaseController extends Controller
                 'reply_file_id' => $r->reply_file_id,
                 'reply_version' => $r->replyVersion?->summary(),
                 'files' => $case->links->where('round_id', $r->id)->sortBy('id')->map($file)->values(),
-                'annexes' => $r->annexes->map(fn (Annex $a) => [
-                    'id' => $a->id,
-                    'parent_file_id' => $a->parent_file_id,
-                    'letter' => Annex::letter($a->position),
-                    'title' => $a->title,
-                    'file' => $a->file->summary(),
-                    'submitted_version' => $a->submittedVersion?->summary(),
-                ])->values(),
+                'kind' => $r->kind,
+                'annexes' => $r->annexes->map($annex)->values(),
             ])->values(),
+            'hearings' => $case->hearings->map(fn (Hearing $h) => $h->only(['id', 'hearing_no', 'round_id', 'place', 'officer', 'attendees', 'result', 'notes']) + [
+                'starts_at' => $h->starts_at->format('Y-m-d\TH:i:s'),
+                'next_starts_at' => $case->hearings->firstWhere('id', $h->next_hearing_id)?->starts_at->format('Y-m-d\TH:i:s'),
+                'submitted_on' => $day($h->submitted_on),
+                'files' => $case->links->where('hearing_id', $h->id)->sortBy('id')->map($file)->values(),
+                'annexes' => $h->annexes->map($annex)->values(),
+            ])->values(),
+            'orders' => $case->orders->map(fn (CaseOrder $o) => $o->only(['id', 'order_no', 'result', 'amount', 'next_step', 'file_id']) + [
+                'order_date' => $day($o->order_date),
+                'received_on' => $day($o->received_on),
+                'appeal_case_id' => $o->appeal?->id,
+                // An appeal order that sent the matter back has its next step in the original case.
+                'needs_next_step' => $o->next_step === null && ! ($o->result === 'sent back' && $case->parent_case_id),
+            ])->values(),
+            'chain' => $case->chain(),
         ];
     }
 
@@ -117,7 +138,7 @@ class CaseController extends Controller
     public function startRound(Request $request, CaseRecord $case): JsonResponse
     {
         $data = $request->validate(self::ROUND + ['notice_file_id' => ['required', 'integer', 'exists:files,id']]);
-        $round = $this->cases->startRound($case, Document::findOrFail($data['notice_file_id']), $data, $request->user()->id);
+        $round = $this->cases->startRound($case, Document::findOrFail($data['notice_file_id']), $data);
 
         return response()->json($round->only(['id', 'round_no']), 201);
     }
@@ -129,10 +150,11 @@ class CaseController extends Controller
             'file_ids' => ['required', 'array', 'max:50'],
             'file_ids.*' => ['integer', 'distinct', 'exists:files,id'],
             'round_id' => ['nullable', 'integer'],
+            'hearing_id' => ['nullable', 'integer', 'prohibits:round_id'],
             'label' => ['required', Rule::in(CaseFile::LABELS)],
         ]);
         DB::transaction(function () use ($case, $data, $request) {
-            [$case, $round] = $this->cases->resolve(['case_id' => $case->id, 'round_id' => $data['round_id'] ?? null], $request->user()->id);
+            [$case, $round] = $this->cases->resolve(['case_id' => $case->id, 'round_id' => $data['round_id'] ?? null, 'hearing_id' => $data['hearing_id'] ?? null], $request->user()->id);
             foreach (Document::findMany($data['file_ids']) as $file) {
                 $this->cases->attach($case, $round, $file, $data['label']);
             }
@@ -156,7 +178,27 @@ class CaseController extends Controller
         return response()->json(null, 204);
     }
 
+    public function addHearingAnnexes(Request $request, Hearing $hearing): JsonResponse
+    {
+        return $this->addAnnexesTo($hearing, $request);
+    }
+
+    public function orderHearingAnnexes(Request $request, Hearing $hearing): JsonResponse
+    {
+        return $this->orderAnnexesOf($hearing, $request);
+    }
+
     public function addAnnexes(Request $request, CaseRound $round): JsonResponse
+    {
+        return $this->addAnnexesTo($round, $request);
+    }
+
+    public function orderAnnexes(Request $request, CaseRound $round): JsonResponse
+    {
+        return $this->orderAnnexesOf($round, $request);
+    }
+
+    private function addAnnexesTo(CaseRound|Hearing $round, Request $request): JsonResponse
     {
         $data = $request->validate([
             'parent_file_id' => ['required', 'integer'],
@@ -169,7 +211,7 @@ class CaseController extends Controller
         return response()->json(null, 204);
     }
 
-    public function orderAnnexes(Request $request, CaseRound $round): JsonResponse
+    private function orderAnnexesOf(CaseRound|Hearing $round, Request $request): JsonResponse
     {
         $data = $request->validate(['parent_file_id' => ['required', 'integer'], 'order' => ['required', 'array'], 'order.*' => ['integer', 'distinct']]);
         $this->cases->orderAnnexes($round, $data['parent_file_id'], $data['order']);
@@ -207,11 +249,11 @@ class CaseController extends Controller
     public function submission(Request $request, CaseRound $round): Collection
     {
         $replyId = $round->reply_file_id ?? (int) $request->validate(['reply_file_id' => ['required', 'integer']])['reply_file_id'];
-        abort_unless(CaseFile::where('round_id', $round->id)->where('file_id', $replyId)->where('label', 'reply')->exists(), 404);
+        abort_unless(CaseFile::where('round_id', $round->id)->where('file_id', $replyId)->whereIn('label', CaseFile::REPLIES)->exists(), 404);
         $latest = fn (int $fileId) => Version::where('file_id', $fileId)->where('status', Version::STORED)->orderByDesc('version_no')->first();
         $row = fn (string $name, ?string $title, ?Version $version) => ['name' => $name, 'title' => $title, 'version' => $version?->summary()];
 
-        return collect([$row('Reply', null, $round->replyVersion ?? $latest($replyId))])
+        return collect([$row($round->kind === 'appeal' ? 'Appeal' : 'Reply', null, $round->replyVersion ?? $latest($replyId))])
             ->concat($round->annexes()->with('submittedVersion')->where('parent_file_id', $replyId)->get()
                 ->map(fn (Annex $a) => $row('Annex-'.Annex::letter($a->position), $a->title, $a->submittedVersion ?? $latest($a->file_id))));
     }

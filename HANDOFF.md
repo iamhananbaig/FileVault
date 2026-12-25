@@ -15,6 +15,8 @@ On 2026-12-25 the user went to sleep and said: keep working, don't wait for inpu
 - Checked on MySQL: 240 requests from four servers at once gave no repeated name, file or round number.
 - The real app was run against the real API on MySQL: sign-in, forced new password, department and types, filing a workbook, and version 2 after an edit in Excel.
 
+- Phase 7, hearings, orders, appeals and stays, and annexes in batch. The spec's three phase 7 tests are in `HearingTest.php`, and `ScreenTests` goes through them on the screens.
+
 ## Run it on this PC
 
 1. In `api/`: `php artisan serve` (needs the MySQL80 service).
@@ -28,14 +30,12 @@ The user tries it out, then follows `PILOT.md` (phase 6). Folders and starting w
 ## Known gaps
 
 - This PC's records were copied from `D:\samba\_TestPC` and `D:\samba\_Trial` to `%LOCALAPPDATA%\FileVault` on 2026-12-25. The old copies are no longer used, and were left for the user to delete.
-- A new annex must first be filed, then added to the reply from the vault.
 - Real Outlook was never tried. Drag was tested with stand-in data.
 - `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.
 - No backup key is set, so the nightly backup cannot run yet: `php artisan backup:keygen`.
 
 ## Limits
 
-- Stop after phase 5. Phase 6 is the users' pilot, and phase 7 depends on what it shows.
 - Write only in this repository and under `D:\samba`. Do not touch the real Downloads, Desktop or Outlook data.
 - Do not push, change Windows settings, or commit secrets.
 - Git has no identity set here. Use `git -c user.name="iamhananbaig" -c user.email="iamhananbaig@users.noreply.github.com"` and leave the settings alone.
@@ -48,4 +48,4 @@ The user tries it out, then follows `PILOT.md` (phase 6). Folders and starting w
 ## Waiting for the user
 
 - Docker tests on Linux, and the phase 1 trial on the real Samba share. Both come before any real use.
-- Classic or new Outlook?
+- They use classic Outlook. Drag from it was never tried for real.

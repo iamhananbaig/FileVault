@@ -21,6 +21,11 @@ class CaseRound extends Model
         return $this->belongsTo(CaseRecord::class, 'case_id');
     }
 
+    public function name(): string
+    {
+        return "Round {$this->round_no}";
+    }
+
     public function annexes(): HasMany
     {
         return $this->hasMany(Annex::class, 'round_id')->orderBy('position');

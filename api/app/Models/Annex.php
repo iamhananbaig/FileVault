@@ -11,7 +11,7 @@ class Annex extends Model
 
     protected function casts(): array
     {
-        return ['position' => 'integer', 'round_id' => 'integer', 'parent_file_id' => 'integer', 'file_id' => 'integer'];
+        return ['position' => 'integer', 'round_id' => 'integer', 'hearing_id' => 'integer', 'parent_file_id' => 'integer', 'file_id' => 'integer'];
     }
 
     public function file(): BelongsTo

@@ -5,10 +5,12 @@ namespace App\Services;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Annex;
 use App\Models\CaseFile;
+use App\Models\CaseOrder;
 use App\Models\CaseRecord;
 use App\Models\CaseRound;
 use App\Models\Document;
 use App\Models\DueDate;
+use App\Models\Hearing;
 use App\Models\OpenSession;
 use App\Models\Version;
 use App\Support\Audit;
@@ -41,13 +43,16 @@ class CaseService
      * Finds or makes the case and round a new document belongs to. Runs inside the filing transaction.
      *
      * @param  array<string, mixed>  $link
-     * @return array{0: CaseRecord, 1: ?CaseRound}
+     * @return array{0: CaseRecord, 1: CaseRound|Hearing|null}
      */
     public function resolve(array $link, int $userId): array
     {
         $case = isset($link['new_case']) ? $this->create($link['new_case'], $userId) : $this->lock($link['case_id']);
         if (isset($link['new_round'])) {
-            return [$case, $this->addRound($case, $link['new_round'], $userId)];
+            return [$case, $this->addRound($case, $link['new_round'])];
+        }
+        if (isset($link['hearing_id'])) {
+            return [$case, $this->open($case->hearings()->whereKey($link['hearing_id'])->first())];
         }
         $round = isset($link['round_id']) ? $case->rounds()->whereKey($link['round_id'])->first() : null;
         if (isset($link['round_id'])) {
@@ -58,25 +63,25 @@ class CaseService
     }
 
     /** A notice starts a round, and a new notice reopens a closed case (T2, T8). */
-    public function startRound(CaseRecord $case, Document $notice, array $data, int $userId): CaseRound
+    public function startRound(CaseRecord $case, Document $notice, array $data): CaseRound
     {
-        return DB::transaction(function () use ($case, $notice, $data, $userId) {
+        return DB::transaction(function () use ($case, $notice, $data) {
             $case = $this->lock($case->id);
-            $round = $this->addRound($case, $data, $userId);
+            $round = $this->addRound($case, $data);
             $this->attach($case, $round, $notice, 'notice');
 
             return $round;
         }, 3);
     }
 
-    public function attach(CaseRecord $case, ?CaseRound $round, Document $file, string $label): CaseFile
+    public function attach(CaseRecord $case, CaseRound|Hearing|null $place, Document $file, string $label): CaseFile
     {
         $link = CaseFile::firstOrNew(['case_id' => $case->id, 'file_id' => $file->id]);
         if ($link->exists) {
             throw new BusinessRuleException(basename($file->relative_path).' is already in this case.');
         }
-        $link->fill(['round_id' => $round?->id, 'label' => $label])->save();
-        Audit::log('case.file-added', "Added {$file->relative_path} to {$case->short_code}".($round ? " round {$round->round_no}" : ''), $case);
+        $link->fill(['round_id' => $place instanceof CaseRound ? $place->id : null, 'hearing_id' => $place instanceof Hearing ? $place->id : null, 'label' => $label])->save();
+        Audit::log('case.file-added', "Added {$file->relative_path} to {$case->short_code}".($place ? " {$place->name()}" : ''), $case);
 
         return $link;
     }
@@ -87,19 +92,19 @@ class CaseService
         return DB::transaction(function () use ($link, $roundId, $label) {
             $case = $this->lock($link->case_id);
             $link->refresh();
-            $from = $link->round_id ? CaseRound::findOrFail($link->round_id) : null;
+            $from = $this->place($link);
             $to = $roundId ? $this->open($case->rounds()->whereKey($roundId)->first()) : null;
             $annexes = $from ? $from->annexes()->where('parent_file_id', $link->file_id) : null;
-            if ($from?->submitted_on && ($from->reply_file_id === $link->file_id || $annexes->exists())) {
-                throw new BusinessRuleException('This was submitted with its round, so it cannot be moved.');
+            if ($from?->submitted_on && ($from instanceof Hearing || $from->reply_file_id === $link->file_id || $annexes->exists())) {
+                throw new BusinessRuleException('This was submitted, so it cannot be moved.');
             }
-            if ($from && $from->id !== $to?->id && $annexes->exists()) {
+            if ($from && ! $from->is($to) && $annexes->exists()) {
                 if (! $to) {
                     throw new BusinessRuleException('Remove its annexes first, or choose a round.');
                 }
-                $annexes->update(['round_id' => $to->id]);
+                $annexes->update(['round_id' => $to->id, 'hearing_id' => null]);
             }
-            Audit::update($link, ['round_id' => $to?->id, 'label' => $label], 'case.file-moved', "Moved a file in {$case->short_code}");
+            Audit::update($link, ['round_id' => $to?->id, 'hearing_id' => null, 'label' => $label], 'case.file-moved', "Moved a file in {$case->short_code}");
 
             return $link;
         }, 3);
@@ -110,9 +115,9 @@ class CaseService
     {
         DB::transaction(function () use ($link) {
             $case = $this->lock($link->case_id);
-            $round = $link->round_id ? CaseRound::findOrFail($link->round_id) : null;
+            $round = $this->place($link);
             if ($round && ($round->submitted_on || $round->annexes()->where('parent_file_id', $link->file_id)->exists())) {
-                throw new BusinessRuleException($round->submitted_on ? 'This round was submitted, so its files stay in it.' : 'Remove its annexes first.');
+                throw new BusinessRuleException($round->submitted_on ? 'This was submitted, so its files stay in it.' : 'Remove its annexes first.');
             }
             Audit::log('case.file-removed', "Took {$link->file->relative_path} out of {$case->short_code}", $case);
             $link->delete();
@@ -120,11 +125,11 @@ class CaseService
     }
 
     /** @param  Collection<int, Document>  $files */
-    public function addAnnexes(CaseRound $round, int $parentFileId, Collection $files): void
+    public function addAnnexes(CaseRound|Hearing $round, int $parentFileId, Collection $files): void
     {
-        $this->changeAnnexes($round, function (CaseRound $round) use ($parentFileId, $files) {
-            if (! CaseFile::where('round_id', $round->id)->where('file_id', $parentFileId)->exists()) {
-                throw new BusinessRuleException('Annexes belong to a reply or notice in this round.');
+        $this->changeAnnexes($round, function (CaseRound|Hearing $round) use ($parentFileId, $files) {
+            if (! CaseFile::where($round->annexes()->getForeignKeyName(), $round->id)->where('file_id', $parentFileId)->exists()) {
+                throw new BusinessRuleException('Annexes belong to a paper in the same round or hearing.');
             }
             $existing = $round->annexes()->where('parent_file_id', $parentFileId)->get();
             $position = (int) $existing->max('position');
@@ -138,9 +143,9 @@ class CaseService
     }
 
     /** @param  list<int>  $order  every annex of the parent, in the new order */
-    public function orderAnnexes(CaseRound $round, int $parentFileId, array $order): void
+    public function orderAnnexes(CaseRound|Hearing $round, int $parentFileId, array $order): void
     {
-        $this->changeAnnexes($round, function (CaseRound $round) use ($parentFileId, $order) {
+        $this->changeAnnexes($round, function (CaseRound|Hearing $round) use ($parentFileId, $order) {
             $annexes = $round->annexes()->where('parent_file_id', $parentFileId)->get()->keyBy('id');
             if ($annexes->keys()->sort()->values()->all() !== collect($order)->sort()->values()->all()) {
                 throw new BusinessRuleException('The annexes changed meanwhile. Try again.');
@@ -153,12 +158,12 @@ class CaseService
 
     public function renameAnnex(Annex $annex, string $title): void
     {
-        $this->changeAnnexes(CaseRound::findOrFail($annex->round_id), fn () => $annex->update(['title' => $title]));
+        $this->changeAnnexes($this->place($annex), fn () => $annex->update(['title' => $title]));
     }
 
     public function removeAnnex(Annex $annex): void
     {
-        $this->changeAnnexes(CaseRound::findOrFail($annex->round_id), function (CaseRound $round) use ($annex) {
+        $this->changeAnnexes($this->place($annex), function (CaseRound|Hearing $round) use ($annex) {
             $annex->delete();
             foreach ($round->annexes()->where('parent_file_id', $annex->parent_file_id)->get() as $index => $left) {
                 $left->update(['position' => $index + 1]);
@@ -173,7 +178,7 @@ class CaseService
             $case = $this->lock($round->case_id);
             $round = $this->open($case->rounds()->whereKey($round->id)->first());
             $links = CaseFile::where('round_id', $round->id)->get();
-            if (! $links->contains(fn (CaseFile $l) => $l->file_id === $replyFileId && $l->label === 'reply')) {
+            if (! $links->contains(fn (CaseFile $l) => $l->file_id === $replyFileId && in_array($l->label, CaseFile::REPLIES, true))) {
                 throw new BusinessRuleException('Choose the reply that was submitted.');
             }
             if (! $withoutProof && ! $links->contains('label', 'proof')) {
@@ -181,27 +186,42 @@ class CaseService
             }
 
             $annexes = $round->annexes()->get();
-            // In id order, the same as everywhere else that locks files.
-            $files = Document::whereIn('id', $annexes->pluck('file_id')->push($replyFileId)->unique())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            foreach ($files as $file) {
-                if ($file->current_version === 0) {
-                    throw new BusinessRuleException(basename($file->relative_path).' is not stored yet. Wait until it shows as Filed.');
-                }
-                if (OpenSession::active()->where('file_id', $file->id)->exists()) {
-                    throw new BusinessRuleException(basename($file->relative_path).' is open in Excel. Close it first, so the right version is recorded.');
-                }
-            }
-            $version = fn (int $fileId) => Version::where('file_id', $fileId)->where('version_no', $files[$fileId]->current_version)->value('id');
+            $versions = $this->currentVersions($annexes->pluck('file_id')->push($replyFileId));
             foreach ($annexes as $annex) {
-                $annex->update(['submitted_version_id' => $version($annex->file_id)]);
+                $annex->update(['submitted_version_id' => $versions[$annex->file_id]]);
             }
-            $round->update(['submitted_on' => $submittedOn, 'reply_file_id' => $replyFileId, 'reply_version_id' => $version($replyFileId)]);
-            $this->setFinal($files[$replyFileId], true, $userId);
+            $round->update(['submitted_on' => $submittedOn, 'reply_file_id' => $replyFileId, 'reply_version_id' => $versions[$replyFileId]]);
+            $this->setFinal(Document::findOrFail($replyFileId), true, $userId);
+            $case->update(['last_event' => CaseRecord::WAITING]);
             DueDate::where('round_id', $round->id)->whereNull('done_at')->update(['done_at' => now()]);
             Audit::log('round.submitted', "Submitted {$case->short_code} round {$round->round_no}".($withoutProof ? ' without proof' : ''), $case);
 
             return $round;
         }, 3);
+    }
+
+    /**
+     * Locks the files and returns the id of each one's latest version, to record exactly what is sent (T12).
+     *
+     * @param  Collection<int, int>  $fileIds
+     * @return array<int, int>
+     */
+    public function currentVersions(Collection $fileIds): array
+    {
+        // In id order, the same as everywhere else that locks files.
+        $files = Document::whereIn('id', $fileIds->unique())->orderBy('id')->lockForUpdate()->get();
+        $versions = [];
+        foreach ($files as $file) {
+            if ($file->current_version === 0) {
+                throw new BusinessRuleException(basename($file->relative_path).' is not stored yet. Wait until it shows as Filed.');
+            }
+            if (OpenSession::active()->where('file_id', $file->id)->exists()) {
+                throw new BusinessRuleException(basename($file->relative_path).' is open in Excel. Close it first, so the right version is recorded.');
+            }
+            $versions[$file->id] = Version::where('file_id', $file->id)->where('version_no', $file->current_version)->value('id');
+        }
+
+        return $versions;
     }
 
     /** Must run in a transaction that holds the file's lock. */
@@ -213,50 +233,74 @@ class CaseService
             $final ? 'file.final' : 'file.not-final', ($final ? "Marked version {$file->current_version} as Final: " : 'No longer Final: ').$file->relative_path);
     }
 
-    /** @param  array{notice_no?: ?string, received_on: string, due_on: string, assigned_to?: ?int}  $data */
-    private function addRound(CaseRecord $case, array $data, int $userId): CaseRound
+    /**
+     * Must run in a transaction that holds the case's lock.
+     *
+     * @param  array{notice_no?: ?string, received_on: string, due_on: string, assigned_to?: ?int}  $data
+     */
+    public function addRound(CaseRecord $case, array $data, string $kind = 'notice', ?CaseOrder $from = null): CaseRound
     {
         $round = CaseRound::create([
             'case_id' => $case->id,
             'round_no' => (int) CaseRound::where('case_id', $case->id)->max('round_no') + 1,
             'notice_no' => $data['notice_no'] ?? null,
             'received_on' => $data['received_on'],
+            'kind' => $kind,
+            'from_order_id' => $from?->id,
         ]);
         DueDate::create([
-            'case_id' => $case->id, 'round_id' => $round->id, 'kind' => 'reply', 'title' => "Reply to notice, round {$round->round_no}",
+            'case_id' => $case->id, 'round_id' => $round->id, 'kind' => $kind === 'appeal' ? 'appeal' : 'reply',
+            'title' => match ($kind) {
+                'appeal' => 'File the appeal',
+                'sent back' => "Reply after the matter was sent back, round {$round->round_no}",
+                default => "Reply to notice, round {$round->round_no}",
+            },
             'original_due_on' => $data['due_on'], 'due_on' => $data['due_on'], 'assigned_to' => $data['assigned_to'] ?? $case->owner_id,
         ]);
         if ($case->closed_at) {
-            Audit::update($case, ['closed_at' => null], 'case.reopened', "A new notice reopened {$case->short_code}");
+            Audit::update($case, ['closed_at' => null], 'case.reopened', "A new round reopened {$case->short_code}");
         }
+        $case->update(['last_event' => $kind === 'appeal' ? 'Appeal due' : CaseRecord::REPLY_DUE]);
         Audit::log('round.started', "Started {$case->short_code} round {$round->round_no}", $case);
 
         return $round;
     }
 
-    private function changeAnnexes(CaseRound $round, Closure $change): void
+    /** The round or hearing that a file or annex is in. */
+    private function place(CaseFile|Annex $row): CaseRound|Hearing|null
+    {
+        return $row->hearing_id ? Hearing::findOrFail($row->hearing_id) : ($row->round_id ? CaseRound::findOrFail($row->round_id) : null);
+    }
+
+    private function changeAnnexes(CaseRound|Hearing $round, Closure $change): void
     {
         DB::transaction(function () use ($round, $change) {
             $case = $this->lock($round->case_id);
-            $round = $this->open(CaseRound::findOrFail($round->id));
+            $round = $this->open($round->fresh());
             $change($round);
-            Audit::log('annexes.changed', "Changed the annexes of {$case->short_code} round {$round->round_no}", $case);
+            Audit::log('annexes.changed', "Changed the annexes of {$case->short_code} {$round->name()}", $case);
         }, 3);
     }
 
-    private function open(?CaseRound $round): CaseRound
+    /**
+     * @template T of CaseRound|Hearing
+     *
+     * @param  ?T  $place
+     * @return T
+     */
+    public function open(CaseRound|Hearing|null $place): CaseRound|Hearing
     {
-        if (! $round) {
-            throw new BusinessRuleException('That round is not in this case.');
+        if (! $place) {
+            throw new BusinessRuleException('That round or hearing is not in this case.');
         }
-        if ($round->submitted_on) {
-            throw new BusinessRuleException("Round {$round->round_no} was submitted, so it is locked.");
+        if ($place->submitted_on) {
+            throw new BusinessRuleException("{$place->name()} was submitted, so it is locked.");
         }
 
-        return $round;
+        return $place;
     }
 
-    private function lock(int $caseId): CaseRecord
+    public function lock(int $caseId): CaseRecord
     {
         return CaseRecord::whereKey($caseId)->lockForUpdate()->firstOrFail();
     }

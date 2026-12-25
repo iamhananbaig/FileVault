@@ -9,17 +9,25 @@ use App\Models\DueDate;
 use App\Models\User;
 use App\Support\Audit;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class DueDateController extends Controller
 {
     /** Everything not done yet, soonest first. */
     public function index(): Collection
     {
-        return DueDate::with('case', 'file', 'person')->whereNull('done_at')->orderBy('due_on')->limit(100)->get()->map->summary();
+        return $this->running()->orderBy('due_on')->limit(100)->get()->map->summary();
+    }
+
+    /** Not done yet. A closed case gives no reminders, and reopening it brings them back. */
+    private function running(): Builder
+    {
+        return DueDate::with('case', 'file', 'person')->whereNull('done_at')->whereDoesntHave('case', fn ($q) => $q->whereNotNull('closed_at'));
     }
 
     public function store(Request $request): JsonResponse
@@ -27,6 +35,7 @@ class DueDateController extends Controller
         $data = $request->validate([
             'case_id' => ['required_without:file_id', 'prohibits:file_id', 'integer', 'exists:cases,id'],
             'file_id' => ['required_without:case_id', 'integer', 'exists:files,id'],
+            'kind' => ['sometimes', Rule::in(['other', 'stay'])],
             'title' => ['required', 'string', 'max:200'],
             'due_on' => ['required', 'date_format:Y-m-d'],
             'assigned_to' => ['required', 'integer', 'exists:users,id'],
@@ -51,6 +60,8 @@ class DueDateController extends Controller
             'assigned_to' => ['sometimes', 'integer', 'exists:users,id'],
             'done' => ['sometimes', 'boolean'],
         ]);
+        abort_if(in_array($dueDate->kind, DueDate::FOLLOWED, true) && (isset($data['due_on']) || isset($data['done'])), 422,
+            $dueDate->kind === 'hearing' ? 'Record the result of the hearing instead.' : 'Choose the next step for the order instead.');
         if (array_key_exists('done', $data)) {
             $data['done_at'] = $data['done'] ? ($dueDate->done_at ?? now()) : null;
             unset($data['done']);
@@ -71,7 +82,7 @@ class DueDateController extends Controller
     {
         $user = $request->user();
         $today = CarbonImmutable::today();
-        $reminders = DueDate::with('case', 'file', 'person')->where('assigned_to', $user->id)->whereNull('done_at')
+        $reminders = $this->running()->where('assigned_to', $user->id)
             ->whereDate('due_on', '<=', $today->addDays(7))->orderBy('due_on')->get()
             ->map(fn (DueDate $d) => ['due_date' => $d->summary(), 'scheduled_for' => $d->reminderFor($today)])
             ->filter(fn (array $r) => $r['scheduled_for'] && ! DB::table('reminders')->where('due_date_id', $r['due_date']['id'])

@@ -35,6 +35,12 @@ public partial class FilingViewModel : ViewModelBase
 
     public event Action? Closed;
 
+    /// <summary>Closes the popup because its file was filed or dismissed somewhere else.</summary>
+    public void CloseIfDone(IReadOnlyList<string> waiting)
+    {
+        if (!waiting.Contains(_path, StringComparer.OrdinalIgnoreCase)) Closed?.Invoke();
+    }
+
     public string FileName { get; }
     public IReadOnlyList<DepartmentInfo> Departments { get; }
 
@@ -89,7 +95,7 @@ public partial class FilingViewModel : ViewModelBase
 
     /// <summary>What this type is called in a case, or null when it has nothing to do with cases.</summary>
     private string? Label => !new[] { Type?.Code, Type?.Name }.Any(t => t is not null) || _engine.Api.User?.Can(Permissions.ManageCases) != true ? null
-        : new[] { "notice", "working", "reply", "proof" }.FirstOrDefault(l => Type!.Name.StartsWith(l, StringComparison.OrdinalIgnoreCase) || Type.Code.StartsWith(l, StringComparison.OrdinalIgnoreCase));
+        : new[] { "notice", "working", "reply", "proof", "appeal", "order", "stay" }.FirstOrDefault(l => Type!.Name.StartsWith(l, StringComparison.OrdinalIgnoreCase) || Type.Code.StartsWith(l, StringComparison.OrdinalIgnoreCase));
 
     public bool AsksForCase => Label is not null;
     public bool IsNotice => Label == "notice";
@@ -123,7 +129,7 @@ public partial class FilingViewModel : ViewModelBase
     partial void OnTypeChanged(DocumentTypeInfo? value)
     {
         IsNewCase = false;
-        // A notice could be either, so the user must say. The other three nearly always belong to a case.
+        // A notice could be either, so the user must say. The others nearly always belong to a case.
         IsExistingCase = AsksForCase && !IsNotice;
         IsNoCase = false;
     }
@@ -132,7 +138,8 @@ public partial class FilingViewModel : ViewModelBase
     {
         // Newest first, so this suggests the latest open round.
         Rounds = [.. value?.Info.Rounds.Where(r => !r.IsSubmitted).Select(r => new RoundChoice(r.Id, $"Round {r.RoundNo}")) ?? [], new RoundChoice(null, "No round")];
-        Round = value is null ? null : Rounds[0];
+        // An order or stay belongs to the case as a whole.
+        Round = value is null ? null : Label is "order" or "stay" ? Rounds[^1] : Rounds[0];
     }
 
     private bool CanFile

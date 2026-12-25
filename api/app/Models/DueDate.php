@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** The user enters every date. File Vault never works out a legal deadline. */
 class DueDate extends Model
 {
+    /** These end by recording the result or the next step, not by hand. */
+    public const FOLLOWED = ['hearing', 'next step'];
+
     private const DAYS_BEFORE = [7, 3, 1];
 
     protected $guarded = ['id'];
@@ -55,7 +58,10 @@ class DueDate extends Model
     /** @return array<string, mixed> */
     public function summary(): array
     {
-        return $this->only(['id', 'case_id', 'round_id', 'file_id', 'kind', 'title', 'change_reason', 'extension_file_id', 'assigned_to']) + [
+        return $this->only(['id', 'case_id', 'round_id', 'file_id', 'kind', 'change_reason', 'extension_file_id', 'assigned_to']) + [
+            // From the day after a hearing, the reminder asks what happened (H2).
+            'title' => $this->kind === 'hearing' && substr((string) $this->due_on, 0, 10) < CarbonImmutable::today()->toDateString()
+                ? "Record the result of {$this->title}" : $this->title,
             'original_due_on' => substr((string) $this->original_due_on, 0, 10),
             'due_on' => substr((string) $this->due_on, 0, 10),
             'assigned_name' => $this->person->name,

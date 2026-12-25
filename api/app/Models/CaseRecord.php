@@ -9,9 +9,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** One matter, from the first notice to closing (the `cases` table; "case" is a reserved word in PHP). */
 class CaseRecord extends Model
 {
+    public const REPLY_DUE = 'Reply due';
+
+    public const WAITING = 'Waiting for authority';
+
     protected $table = 'cases';
 
     protected $guarded = ['id'];
+
+    protected $attributes = ['last_event' => 'Open'];
 
     protected function casts(): array
     {
@@ -39,17 +45,45 @@ class CaseRecord extends Model
         return $this->hasMany(DueDate::class, 'case_id')->orderBy('due_on');
     }
 
-    /** Worked out from the latest event, so it can never disagree with the rounds (T8). */
+    /** Newest first. */
+    public function hearings(): HasMany
+    {
+        return $this->hasMany(Hearing::class, 'case_id')->orderByDesc('starts_at');
+    }
+
+    /** Newest first. */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(CaseOrder::class, 'case_id')->orderByDesc('received_on')->orderByDesc('id');
+    }
+
+    /** The latest event (T8). Reopening a closed case brings back the status it had. */
     public function status(): string
     {
-        $latest = $this->rounds->first();
+        return $this->closed_at !== null ? 'Closed' : $this->last_event;
+    }
 
-        return match (true) {
-            $this->closed_at !== null => 'Closed',
-            $latest === null => 'Open',
-            $latest->submitted_on === null => 'Reply due',
-            default => 'Waiting for authority',
+    /**
+     * Every case from the first notice to the latest appeal, in that order (H8).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function chain(): array
+    {
+        $first = $this;
+        while ($first->parent_case_id) {
+            $first = self::findOrFail($first->parent_case_id);
+        }
+        $chain = [];
+        $add = function (self $case, int $depth) use (&$add, &$chain): void {
+            $chain[] = $case->only(['id', 'title', 'short_code', 'forum']) + ['status' => $case->status(), 'depth' => $depth];
+            foreach (self::where('parent_case_id', $case->id)->orderBy('id')->get() as $appeal) {
+                $add($appeal, $depth + 1);
+            }
         };
+        $add($first, 0);
+
+        return $chain;
     }
 
     /** @return array<string, mixed> Needs rounds, dueDates and owner loaded. */
@@ -57,7 +91,7 @@ class CaseRecord extends Model
     {
         $due = $this->dueDates->firstWhere('done_at', null);
 
-        return $this->only(['id', 'title', 'short_code', 'authority', 'tax_type', 'tax_period', 'reference_no', 'owner_id']) + [
+        return $this->only(['id', 'title', 'short_code', 'authority', 'tax_type', 'tax_period', 'reference_no', 'forum', 'parent_case_id', 'owner_id']) + [
             'owner_name' => $this->owner->name,
             'status' => $this->status(),
             'next_due_on' => $due ? substr((string) $due->due_on, 0, 10) : null,

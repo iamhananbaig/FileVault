@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels"
+             x:Class="FileVault.Views.NewFiles" x:DataType="vm:CasesViewModel">
+    <!-- New files to file straight into a case -->
+<StackPanel Spacing="8">
+    <Grid ColumnDefinitions="*,Auto">
+        <StackPanel><TextBlock Classes="strong" Text="New files" /><TextBlock Classes="quiet wrap" Text="Choose as many as you like, or drop them on this window, also from Outlook. Annexes get their letters in this order." /></StackPanel>
+        <Button Grid.Column="1" Margin="8,0,0,0" Content="Choose files…" Click="ChooseAnnexes" />
+    </Grid>
+    <ScrollViewer MaxHeight="220" IsVisible="{Binding !!NewAnnexes.Count}">
+        <ItemsControl ItemsSource="{Binding NewAnnexes}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NewAnnexRow">
+                    <Grid ColumnDefinitions="*,12,*,Auto" Margin="0,3,12,3">
+                        <TextBox Text="{Binding Title}" MaxLength="80" PlaceholderText="Title" AutomationProperties.Name="{Binding FileName, StringFormat='Title of {0}'}" />
+                        <TextBlock Grid.Column="2" Classes="quiet cut" VerticalAlignment="Center" Text="{Binding FileName}" ToolTip.Tip="{Binding Path}" />
+                        <Button Grid.Column="3" Margin="8,0,0,0" Content="Remove" Command="{Binding Owner.RemoveNewAnnexCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding FileName, StringFormat='Remove {0}'}" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </ScrollViewer>
+    <Grid ColumnDefinitions="*,12,180" IsVisible="{Binding !!NewAnnexes.Count}">
+        <StackPanel><TextBlock Classes="label" Text="Type, for all of them" /><ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding AnnexTypes}" SelectedItem="{Binding AnnexType}" PlaceholderText="Choose a type" AutomationProperties.Name="Type of the new annexes"><ComboBox.ItemTemplate><DataTemplate x:DataType="vm:TypeChoice"><TextBlock Text="{Binding Text}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></StackPanel>
+        <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="Document date" /><CalendarDatePicker SelectedDate="{Binding Date}" SelectedDateFormat="Custom" CustomDateFormatString="d MMM yyyy" HorizontalAlignment="Stretch" AutomationProperties.Name="Date of the new annexes" /></StackPanel>
+    </Grid>
+</StackPanel>
+</UserControl>

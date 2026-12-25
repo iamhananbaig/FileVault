@@ -5,11 +5,13 @@ namespace App\Services;
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\StoredElsewhereException;
 use App\Models\Alert;
+use App\Models\CaseRound;
 use App\Models\Department;
 use App\Models\Device;
 use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Draft;
+use App\Models\Hearing;
 use App\Models\User;
 use App\Models\Version;
 use App\Support\Audit;
@@ -22,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 class FilingService
 {
-    public function __construct(private readonly CaseService $cases) {}
+    public function __construct(private readonly CaseService $cases, private readonly HearingService $hearings) {}
 
     /** @param  array{request_key: string, document_type_id: int, doc_date: string, subject: string, extension: string}  $data */
     public function reserveFile(array $data, int $userId): Document
@@ -45,7 +47,11 @@ class FilingService
             [$case, $round] = isset($data['case']) ? $this->cases->resolve($data['case'], $userId) : [null, null];
             $subject = VaultName::clean((string) ($data['subject'] ?? ''));
             if ($case) {
-                $subject = implode('-', array_filter([$case->short_code, $round ? "R{$round->round_no}" : null, $subject ?: null]));
+                $subject = implode('-', array_filter([$case->short_code, match (true) {
+                    $round instanceof CaseRound => "R{$round->round_no}",
+                    $round instanceof Hearing => "H{$round->hearing_no}",
+                    default => null,
+                }, $subject ?: null]));
             }
             if ($subject === '') {
                 throw new BusinessRuleException('Enter a subject with letters or numbers.', ['subject' => ['Enter a subject with letters or numbers.']]);
@@ -68,6 +74,8 @@ class FilingService
             $this->addVersion($file, 1, $data['request_key'], $userId, ['changelog' => 'First version']);
             if ($round && isset($data['case']['annex_of'])) {
                 $this->cases->addAnnexes($round, $data['case']['annex_of'], collect([$file]));
+            } elseif ($case && isset($data['case']['order_id'])) {
+                $this->hearings->linkOrderFile($case, $case->orders()->findOrFail($data['case']['order_id']), $file);
             } elseif ($case) {
                 $this->cases->attach($case, $round, $file, $data['case']['label']);
             }

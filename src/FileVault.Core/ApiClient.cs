@@ -250,19 +250,20 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     public Task CloseCaseAsync(long id, bool closed, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Patch, $"cases/{id}", new { closed }, cancel);
 
-    public Task AddCaseFilesAsync(long caseId, long? roundId, string label, IReadOnlyList<long> files, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/files", new { round_id = roundId, label, file_ids = files }, cancel);
+    public Task AddCaseFilesAsync(long caseId, long? roundId, long? hearingId, string label, IReadOnlyList<long> files, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/files", new { round_id = roundId, hearing_id = hearingId, label, file_ids = files }, cancel);
 
     public Task MoveCaseFileAsync(long linkId, long? roundId, string label, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Patch, $"case-files/{linkId}", new Dictionary<string, object?> { ["round_id"] = roundId, ["label"] = label }, cancel);
 
     public Task RemoveCaseFileAsync(long linkId, CancellationToken cancel) => SendAsync<object>(HttpMethod.Delete, $"case-files/{linkId}", null, cancel);
 
-    public Task AddAnnexesAsync(long roundId, long parentFileId, IReadOnlyList<long> files, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Post, $"rounds/{roundId}/annexes", new { parent_file_id = parentFileId, file_ids = files }, cancel);
+    /// <param name="place">Such as "rounds/5" or "hearings/2".</param>
+    public Task AddAnnexesAsync(string place, long parentFileId, IReadOnlyList<long> files, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"{place}/annexes", new { parent_file_id = parentFileId, file_ids = files }, cancel);
 
-    public Task OrderAnnexesAsync(long roundId, long parentFileId, IReadOnlyList<long> order, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Put, $"rounds/{roundId}/annexes", new { parent_file_id = parentFileId, order }, cancel);
+    public Task OrderAnnexesAsync(string place, long parentFileId, IReadOnlyList<long> order, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Put, $"{place}/annexes", new { parent_file_id = parentFileId, order }, cancel);
 
     public Task RenameAnnexAsync(long id, string title, CancellationToken cancel) => SendAsync<object>(HttpMethod.Patch, $"annexes/{id}", new { title }, cancel);
 
@@ -274,10 +275,29 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     public async Task<IReadOnlyList<SubmissionPart>> SubmissionAsync(long roundId, long replyFileId, CancellationToken cancel) =>
         (await SendAsync<List<SubmissionPart>>(HttpMethod.Get, $"rounds/{roundId}/submission?reply_file_id={replyFileId}", null, cancel))!;
 
+    public Task AddHearingAsync(long caseId, NewHearing hearing, CancellationToken cancel) => SendAsync<object>(HttpMethod.Post, $"cases/{caseId}/hearings", hearing, cancel);
+
+    /// <summary>The date cannot be corrected here, because it moves only by an adjournment.</summary>
+    public Task UpdateHearingAsync(long id, string? place, string? officer, string? attendees, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Patch, $"hearings/{id}", new Dictionary<string, object?> { ["place"] = place, ["officer"] = officer, ["attendees"] = attendees }, cancel);
+
+    public Task SetHearingResultAsync(long id, string result, string? notes, string? nextStartsAt, DateOnly? documentsDueOn, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"hearings/{id}/result", new { result, notes, next_starts_at = nextStartsAt, documents_due_on = documentsDueOn }, cancel);
+
+    public Task SubmitHearingAsync(long id, DateOnly submittedOn, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"hearings/{id}/submit", new { submitted_on = submittedOn }, cancel);
+
+    public async Task<long> AddOrderAsync(long caseId, NewOrder order, CancellationToken cancel) => (await SendAsync<IdReply>(HttpMethod.Post, $"cases/{caseId}/orders", order, cancel))!.Id;
+
+    public Task SetNextStepAsync(long orderId, string step, DateOnly? dueOn, CancellationToken cancel) =>
+        SendAsync<object>(HttpMethod.Post, $"orders/{orderId}/next-step", new { next_step = step, due_on = dueOn }, cancel);
+
+    public async Task<long> AppealAsync(long orderId, NewAppeal appeal, CancellationToken cancel) => (await SendAsync<IdReply>(HttpMethod.Post, $"orders/{orderId}/appeal", appeal, cancel))!.Id;
+
     public async Task<IReadOnlyList<DueDateInfo>> DueDatesAsync(CancellationToken cancel) => (await SendAsync<List<DueDateInfo>>(HttpMethod.Get, "due-dates", null, cancel))!;
 
-    public Task AddDueDateAsync(long? caseId, long? fileId, string title, DateOnly dueOn, long assignedTo, CancellationToken cancel) =>
-        SendAsync<object>(HttpMethod.Post, "due-dates", new { case_id = caseId, file_id = fileId, title, due_on = dueOn, assigned_to = assignedTo }, cancel);
+    public Task AddDueDateAsync(long? caseId, long? fileId, string title, DateOnly dueOn, long assignedTo, CancellationToken cancel, string kind = "other") =>
+        SendAsync<object>(HttpMethod.Post, "due-dates", new { case_id = caseId, file_id = fileId, kind, title, due_on = dueOn, assigned_to = assignedTo }, cancel);
 
     public Task ExtendDueDateAsync(long id, DateOnly dueOn, string reason, long? letterFileId, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Patch, $"due-dates/{id}", new { due_on = dueOn, change_reason = reason, extension_file_id = letterFileId }, cancel);
