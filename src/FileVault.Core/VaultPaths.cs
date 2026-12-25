@@ -3,7 +3,7 @@ namespace FileVault.Core;
 /// <summary>Knows where everything lives inside the vault folder.</summary>
 public sealed class VaultPaths
 {
-    /// <summary>The only place the test folder is defined. It stands in for the Samba share.</summary>
+    /// <summary>Holds File Vault's own records on this PC, and the folders used until others are chosen in Settings.</summary>
     public const string TestFolder = @"D:\samba";
 
     public const string HistoryName = "_History";
@@ -12,12 +12,27 @@ public sealed class VaultPaths
     private static readonly string[] AppFolders = [HistoryName, TrialName, "_Tests", "_TestPC", "_Backup", "_Drafts", "_Submissions"];
     private static readonly string[] DocumentExtensions = [".xlsx", ".xlsm", ".xls", ".docx", ".pdf"];
 
-    public VaultPaths(string root) => Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+    public VaultPaths(string root, FolderSettings? folders = null)
+    {
+        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        Vault = folders?.Vault ?? Path.Combine(Root, "Vault");
+        WatchFolders = folders?.Watched ?? [Downloads, Desktop];
+        IsStandard = folders is null;
+    }
+
+    /// <summary>True until someone chooses folders in Settings.</summary>
+    public bool IsStandard { get; }
+
+    /// <summary>New files here are asked about.</summary>
+    public IReadOnlyList<string> WatchFolders { get; }
+
+    /// <summary>Where files dropped on the app are saved.</summary>
+    public string DropFolder => WatchFolders[0];
 
     public string Root { get; }
 
     /// <summary>Filed documents. Paths from Laravel are relative to this folder.</summary>
-    public string Vault => Path.Combine(Root, "Vault");
+    public string Vault { get; }
     public string Backups => Path.Combine(Vault, "_Backup", "Laravel");
 
     /// <summary>Copies ready to upload or print. Nothing here is a filed document.</summary>
@@ -30,6 +45,7 @@ public sealed class VaultPaths
     public string Recovery => Path.Combine(TestPc, "Recovery");
     public string Queue => Path.Combine(TestPc, "Queue");
     public string QueueRecord => Path.Combine(Queue, "queue.jsonl");
+    public string FolderRecord => Path.Combine(Queue, "folders.jsonl");
     public string SeenRecord => Path.Combine(Queue, "seen.jsonl");
     public string OpenRecord => Path.Combine(Queue, "open.jsonl");
     public string DraftRecord => Path.Combine(Queue, "drafts.jsonl");
@@ -40,7 +56,9 @@ public sealed class VaultPaths
     public string SettingsRecord => Path.Combine(Queue, "settings.jsonl");
 
     public string Trial => Path.Combine(Root, TrialName);
-    public string Probe => Path.Combine(Trial, "Probe");
+
+    /// <summary>In the vault, because that is the drive or share to measure.</summary>
+    public string Probe => Path.Combine(Vault, TrialName, "Probe");
     public string Journal => Path.Combine(Trial, "versions.jsonl");
     public string ActivityLog => Path.Combine(Trial, "activity.log");
     public string SpeedLog => Path.Combine(Trial, "speeds.csv");
@@ -59,6 +77,9 @@ public sealed class VaultPaths
 
     public string HistoryFile(string workbook, int number) =>
         Path.Combine(HistoryFolder(workbook), $"v{number:D4}{Path.GetExtension(workbook)}");
+
+    public static bool IsInside(string full, string folder) => full.StartsWith(
+        Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     public static bool IsDocument(string path)
     {

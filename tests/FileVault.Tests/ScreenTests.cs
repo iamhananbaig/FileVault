@@ -134,6 +134,25 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await files.DiscardDraftCommand.ExecuteAsync(files.Drafts[0].Key);
 
             await WorkThroughACaseAsync();
+            var folders = main.Settings!.Folders;
+            var restarts = 0;
+            main.RestartRequested += () => restarts++;
+            folders.Vault = Path.Combine(_vault.Paths.Root, "Nowhere");
+            folders.SaveCommand.Execute(null);
+            Assert.Contains("Cannot find", folders.Error);
+            Directory.CreateDirectory(folders.Vault);
+            folders.SaveCommand.Execute(null);
+            Assert.Contains("filed documents are not in", folders.Question);
+            main.GoCommand.Execute(Page.Settings);
+            await Task.Delay(300);
+            Save(window, "8-folders-question");
+            folders.UndoCommand.Execute(null);
+            Assert.Equal(_vault.Paths.Vault, folders.Vault);
+            folders.AddWatched(Path.Combine(_vault.Paths.Root, "Nowhere"));
+            folders.SaveCommand.Execute(null);
+            Assert.Null(folders.Error);
+            Assert.Equal(1, restarts);
+            Assert.Equal(3, FolderSettings.Load(_vault.Paths.Root).WatchFolders.Count);
             await ManagePeopleAsync();
             files.Selected = files.Files.Single(f => f.Name.Contains("PRA-Notice"));
             await TestVault.Until(() => files.Versions.Count > 0, "its versions");

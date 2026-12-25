@@ -23,11 +23,11 @@ On 2026-12-25 the user went to sleep and said: keep working, don't wait for inpu
 
 ## Next
 
-The user tries it out, then the tests listed under Waiting. Phase 6 is the pilot.
+The user tries it out, then follows `PILOT.md` (phase 6). Folders and starting with Windows are chosen in Settings.
 
 ## Known gaps
 
-- Starting with Windows (in the spec) is not built. It changes a Windows setting, so the user must agree first. The tray is built.
+- The app's own records folder is still `D:\samba`. The second pilot PC needs another place (see `PILOT.md`).
 - A new annex must first be filed, then added to the reply from the vault.
 - Real Outlook was never tried. Drag was tested with stand-in data.
 - `api/.env` signs in to MySQL as root. Use a separate MySQL user with fewer rights on the real server.

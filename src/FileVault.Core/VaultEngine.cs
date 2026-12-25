@@ -33,6 +33,7 @@ public sealed class VaultEngine : IAsyncDisposable
     private readonly IReadOnlyList<ISpeedProbe> _speedProbes;
     private readonly EngineOptions _options;
     private readonly TimeProvider _time;
+    private readonly VersionJournal _journal;
     private readonly SemaphoreSlim _transfer = new(1, 1); // One transfer at a time (P8).
     private readonly CancellationTokenSource _stop = new();
     private Task _running = Task.CompletedTask;
@@ -47,12 +48,13 @@ public sealed class VaultEngine : IAsyncDisposable
         _writer = new GuardedWriter(paths);
         try { _instance = _writer.AcquireLock(paths.InstanceLock); }
         catch (IOException) { throw new IOException("File Vault is already running."); }
-        _writer.CreateDirectory(paths.Vault);
+        // A vault chosen in Settings is never made here. While it cannot be reached, the app waits for it.
+        _writer.CreateTestVault();
 
         Logs = new TrialLogs(paths, _writer, time);
         _settings = new RecordFile<AppSettings>(paths.SettingsRecord, _writer, _ => "settings");
         if (_settings.All.Count == 0) _settings.Save(new AppSettings(Guid.NewGuid()));
-        var journal = new VersionJournal(paths, _writer, time);
+        var journal = _journal = new VersionJournal(paths, _writer, time);
         if (journal.DamagedLines > 0) Logs.Note($"Skipped {journal.DamagedLines} damaged line(s) in the version record");
 
         Queue = new FilingQueue(paths, _writer, api, journal, Logs, _transfer, options.FirstRetry, time);
@@ -113,6 +115,40 @@ public sealed class VaultEngine : IAsyncDisposable
     {
         await Api.LoginAsync(server, email, password, Settings.Device, _stop.Token);
         _settings.Save(Settings with { Server = server.Trim(), Email = email.Trim(), DeviceId = Api.DeviceId });
+    }
+
+    public FolderSettings Folders => new(_paths.Vault, _paths.WatchFolders);
+
+    /// <summary>The test folders, used until others are chosen.</summary>
+    public FolderSettings StandardFolders
+    {
+        get
+        {
+            var standard = new VaultPaths(_paths.Root);
+            return new FolderSettings(standard.Vault, standard.WatchFolders);
+        }
+    }
+
+    /// <summary>
+    /// Saves the folders for the next start. Returns a question instead when filed documents are not in the
+    /// new vault, unless the user already agreed. Throws InvalidDataException when the folders cannot be used.
+    /// </summary>
+    public string? SaveFolders(FolderSettings wanted, bool agreed)
+    {
+        var folders = wanted.Check(_paths);
+        if (!folders.Vault.Equals(_paths.Vault, StringComparison.OrdinalIgnoreCase))
+        {
+            if (Queue.Unfinished > 0 || History.Drafts.Count > 0)
+                throw new InvalidDataException("Files are still being filed, or a draft is open. Finish those before changing the vault.");
+            var there = new VaultPaths(_paths.Root, folders);
+            var known = _journal.Paths.Select(_paths.Relative).ToList();
+            var missing = known.Count(file => !System.IO.File.Exists(there.FromRelative(file)));
+            if (missing > 0 && !agreed)
+                return $"{missing} of {known.Count} filed document{(known.Count == 1 ? " is" : "s are")} not in {folders.Vault}, and would show as missing to everyone. File Vault does not move them. Use this folder anyway?";
+        }
+        FolderSettings.Record(_paths, _writer).Save(folders);
+        Logs.Note($"Folders changed. Vault: {folders.Vault}. Watched: {string.Join(", ", folders.Watched)}");
+        return null;
     }
 
     /// <summary>System, Light or Dark.</summary>

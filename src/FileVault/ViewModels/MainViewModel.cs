@@ -36,14 +36,15 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Used by the designer, and when File Vault cannot start.</summary>
     public MainViewModel(string problem = "File Vault needs Windows and Excel.") => Problem = problem;
 
-    public MainViewModel(VaultEngine engine)
+    public MainViewModel(VaultEngine engine, IStartup? startup = null)
     {
         _engine = engine;
         SignIn = new SignInViewModel(engine);
         Departments = new DepartmentsViewModel(engine.Api);
         Files = new FilesViewModel(engine, Departments);
         Departments.Loaded += Files.RefreshChoices;
-        Settings = new SettingsViewModel(engine);
+        Settings = new SettingsViewModel(engine, startup);
+        Settings.Folders.RestartRequested += () => RestartRequested?.Invoke();
         Cases = new CasesViewModel(engine);
         People = new PeopleViewModel(engine.Api);
         ThemeIndex = Math.Max(0, Array.IndexOf(Themes, engine.Settings.Theme));
@@ -78,6 +79,9 @@ public partial class MainViewModel : ViewModelBase
     public event Action<ReminderViewModel>? ReminderRequested;
 
     public event Action<NoticesViewModel>? NoticesRequested;
+
+    /// <summary>The app must start again to use other folders.</summary>
+    public event Action? RestartRequested;
 
     /// <summary>System, Light or Dark.</summary>
     public event Action<string>? ThemeChanged;
@@ -158,11 +162,11 @@ public partial class MainViewModel : ViewModelBase
         Page.Home => "What is due, and the files you use most",
         Page.Cases => "Notices, replies and their due dates",
         Page.Files => "Find a filed document and see every version of it",
-        Page.Filing => "New files from Downloads and Desktop. You can also drop files or Outlook attachments on this window.",
+        Page.Filing => "New files from the folders you watch. You can also drop files or Outlook attachments on this window.",
         Page.Activity => "What File Vault is doing on this PC",
         Page.People => "Who can sign in, and what each role allows",
         Page.Departments => "The choices in the filing popup",
-        _ => "The nightly backup of the database",
+        _ => "The folders on this PC, and the nightly backup",
     };
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
@@ -265,11 +269,12 @@ public partial class MainViewModel : ViewModelBase
             _signedInAs = null;
             return;
         }
-        if ((Page == Page.People && !CanManageUsers) || (Page == Page.Departments && !CanManageDepartments) || (Page == Page.Settings && !CanManageSettings)) Page = Page.Home;
+        if ((Page == Page.People && !CanManageUsers) || (Page == Page.Departments && !CanManageDepartments)) Page = Page.Home;
         if (_signedInAs == User!.Id) return;
         _signedInAs = User.Id;
         Error = null;
         await Departments!.LoadAsync();
+        Settings!.CanManageBackup = CanManageSettings;
         if (CanManageSettings) await Settings!.LoadAsync();
         Files!.RefreshDrafts();
         _ = KeepFilesFreshAsync(User.Id);

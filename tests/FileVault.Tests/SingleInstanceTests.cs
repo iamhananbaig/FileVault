@@ -20,4 +20,17 @@ public class SingleInstanceTests
         using var next = SingleInstance.Start(name);
         Assert.NotNull(next);
     }
+
+    [Fact]
+    public void The_name_is_free_as_soon_as_it_is_closed()
+    {
+        var name = $"FileVaultTest-{Guid.NewGuid()}";
+        for (var i = 0; i < 200; i++)
+        {
+            var instance = SingleInstance.Start(name);
+            Assert.NotNull(instance);
+            Assert.Null(SingleInstance.Start(name));
+            instance.Dispose();
+        }
+    }
 }

@@ -86,7 +86,7 @@
                     <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Departments}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Departments}" AutomationProperties.Name="Departments" IsVisible="{Binding CanManageDepartments}">
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconBuilding}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Departments" /></Grid>
                     </Button>
-                    <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Settings}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Settings}" AutomationProperties.Name="Settings" IsVisible="{Binding CanManageSettings}">
+                    <Button Classes="nav" Classes.active="{Binding Page, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:Page.Settings}}" Command="{Binding GoCommand}" CommandParameter="{x:Static vm:Page.Settings}" AutomationProperties.Name="Settings">
                         <Grid ColumnDefinitions="30,*,Auto"><Path Classes="icon" HorizontalAlignment="Left" Data="{StaticResource IconSettings}" /><TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Settings" /></Grid>
                     </Button>
                         </StackPanel>

@@ -14,10 +14,14 @@ sealed class Program
     {
         if (OperatingSystem.IsWindows())
         {
-            using var instance = SingleInstance.Start("FileVault");
-            if (instance is null) return;
-            instance.ShowRequested += () => App.ShowRequested?.Invoke();
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            using (var instance = SingleInstance.Start("FileVault"))
+            {
+                if (instance is null) return;
+                instance.ShowRequested += () => App.ShowRequested?.Invoke();
+                BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            }
+            // Only now is everything released, so the new copy does not mistake this one for a running copy.
+            if (App.RestartWanted && Environment.ProcessPath is { } program) System.Diagnostics.Process.Start(program)?.Dispose();
         }
         else
         {

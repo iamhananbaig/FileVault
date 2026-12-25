@@ -8,8 +8,26 @@ using FileVault.Core;
 
 namespace FileVault.ViewModels;
 
-public partial class SettingsViewModel(VaultEngine engine) : ViewModelBase
+public partial class SettingsViewModel(VaultEngine engine, IStartup? startup = null) : ViewModelBase
 {
+    public FoldersViewModel Folders { get; } = new(engine);
+
+    public bool CanStartWithWindows => startup is not null;
+
+    [ObservableProperty]
+    public partial bool StartsWithWindows { get; set; } = startup?.IsOn == true;
+
+    partial void OnStartsWithWindowsChanged(bool value)
+    {
+        if (startup is null || startup.IsOn == value) return;
+        try { startup.Set(value); }
+        catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException or System.Security.SecurityException) { Error = error.Message; }
+    }
+
+    /// <summary>The folders belong to this PC, so everyone sees them. The backup needs a permission.</summary>
+    [ObservableProperty]
+    public partial bool CanManageBackup { get; set; }
+
     [ObservableProperty]
     public partial IReadOnlyList<DeviceInfo> Devices { get; set; } = [];
 

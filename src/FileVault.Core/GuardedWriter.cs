@@ -3,7 +3,7 @@ using System.Text;
 namespace FileVault.Core;
 
 /// <summary>
-/// The only class allowed to write. It refuses any path outside the test folder, can only overwrite the
+/// The only class allowed to write. It refuses any path outside its own folder, the vault and the watched folders, can only overwrite the
 /// app's own working files, and has no way to delete anything. It touches user files in two cases only: it
 /// moves a filed original to Recovery (F7), and replaces a main file whose content is already stored as a
 /// version (V6, V9).
@@ -18,14 +18,15 @@ public sealed class GuardedWriter(VaultPaths paths)
     /// <summary>Tests replace this, because the test drive (exFAT) cannot hold links. It is -1 for a missing path.</summary>
     internal Func<string, FileAttributes> ReadAttributes { get; set; } = path => new FileInfo(path).Attributes;
 
-    /// <summary>Returns the full path, or throws if it is outside the test folder or passes through a link.</summary>
+    /// <summary>Returns the full path, or throws if it is outside the allowed folders or passes through a link.</summary>
     public string Resolve(string path)
     {
         var full = Path.GetFullPath(path, paths.Root);
-        if (!IsInside(full, paths.Root))
-            throw new UnauthorizedAccessException($"Refused to write outside {paths.Root}: {full}");
+        var allowed = paths.WatchFolders.Append(paths.Vault).Append(paths.Root).FirstOrDefault(folder => IsInside(full, folder) || full.Equals(folder, Comparison))
+            ?? throw new UnauthorizedAccessException($"Refused to write outside the File Vault folders: {full}");
+        if (full.Equals(paths.Root, Comparison)) throw new UnauthorizedAccessException($"Refused to write to {full} itself.");
 
-        for (var part = full; part is not null && IsInside(part, paths.Root); part = Path.GetDirectoryName(part))
+        for (var part = full; part is not null && IsInside(part, allowed); part = Path.GetDirectoryName(part))
         {
             var attributes = ReadAttributes(part);
             if ((int)attributes != -1 && attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -34,7 +35,19 @@ public sealed class GuardedWriter(VaultPaths paths)
         return full;
     }
 
-    public void CreateDirectory(string path) => Directory.CreateDirectory(Resolve(path));
+    /// <summary>Makes the vault in the test folder at the first start. A vault chosen in Settings must already exist.</summary>
+    public void CreateTestVault()
+    {
+        if (paths.IsStandard) Directory.CreateDirectory(Resolve(paths.Vault));
+    }
+
+    /// <summary>Never makes a vault that is gone, because an empty one would make every filed document look missing.</summary>
+    public void CreateDirectory(string path)
+    {
+        var full = Resolve(path);
+        if ((IsInside(full, paths.Vault) || full.Equals(paths.Vault, Comparison)) && !Directory.Exists(paths.Vault)) throw new DirectoryNotFoundException($"Cannot reach {paths.Vault}.");
+        Directory.CreateDirectory(full);
+    }
 
     /// <summary>Creates or overwrites one of the app's own files: an unfinished copy, or a speed test file.</summary>
     public FileStream CreateOwnFile(string path, FileOptions options = FileOptions.Asynchronous)
@@ -80,23 +93,24 @@ public sealed class GuardedWriter(VaultPaths paths)
     }
 
     /// <summary>
-    /// Saves something dropped on the app, such as an Outlook attachment, in Downloads (F6). The name comes
+    /// Saves something dropped on the app, such as an Outlook attachment, in the first watched folder (F6). The name comes
     /// from another program, so only its last part is used, and an existing file is never replaced.
     /// </summary>
     public string SaveDropped(string name, Action<Stream> write)
     {
         name = string.Concat(Path.GetFileName(name.Replace('/', '\\')).Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim('.', ' ');
         if (!VaultPaths.IsDocument(name)) throw new InvalidDataException($"{(name.Length > 0 ? name : "This item")} is not an Excel, Word or PDF file.");
-        CreateDirectory(paths.Downloads);
+        CreateDirectory(paths.DropFolder);
         var stem = Path.GetFileNameWithoutExtension(name);
         stem = stem[..Math.Min(stem.Length, 120)];
         for (var copy = 1; ; copy++)
         {
-            var target = Resolve(Path.Combine(paths.Downloads, $"{stem}{(copy > 1 ? $" ({copy})" : "")}{Path.GetExtension(name)}"));
+            var target = Resolve(Path.Combine(paths.DropFolder, $"{stem}{(copy > 1 ? $" ({copy})" : "")}{Path.GetExtension(name)}"));
             if (File.Exists(target)) continue;
             // The temporary name keeps a half-saved file from being taken for a finished download.
-            var partial = target + PartialSuffix;
-            using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            // It is unique, because a browser may use the same ending for a download of its own.
+            var partial = $"{target}.{Guid.NewGuid():N}{PartialSuffix}";
+            using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 write(stream);
                 stream.Flush(flushToDisk: true);
@@ -106,12 +120,12 @@ public sealed class GuardedWriter(VaultPaths paths)
         }
     }
 
-    /// <summary>Moves a filed original out of Downloads or Desktop, and returns its new path.</summary>
+    /// <summary>Moves a filed original out of a watched folder, and returns its new path.</summary>
     public string MoveToRecovery(string original)
     {
         original = Resolve(original);
-        if (!IsInside(original, paths.Downloads) && !IsInside(original, paths.Desktop))
-            throw new UnauthorizedAccessException($"Refused to move a file that is not in Downloads or Desktop: {original}");
+        if (!paths.WatchFolders.Any(folder => IsInside(original, folder)))
+            throw new UnauthorizedAccessException($"Refused to move a file that is not in a watched folder: {original}");
         CreateDirectory(paths.Recovery);
         var name = Path.GetFileNameWithoutExtension(original);
         for (var copy = 1; ; copy++)
@@ -152,6 +166,5 @@ public sealed class GuardedWriter(VaultPaths paths)
     private bool IsMain(string full) => IsInside(full, paths.Vault) && VaultPaths.IsDocument(full)
         && !Path.GetRelativePath(paths.Vault, full).Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith('_'));
 
-    private static bool IsInside(string full, string folder) =>
-        full.StartsWith(folder + Path.DirectorySeparatorChar, Comparison);
+    private static bool IsInside(string full, string folder) => VaultPaths.IsInside(full, folder);
 }

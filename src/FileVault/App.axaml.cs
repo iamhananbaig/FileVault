@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using Avalonia;
 using Avalonia.Controls;
@@ -19,6 +20,9 @@ public partial class App : Application
     /// <summary>Set while the app runs. Starting File Vault a second time calls it, on a background thread.</summary>
     internal static Action? ShowRequested { get; private set; }
 
+    /// <summary>Set when File Vault must start again after it has fully closed.</summary>
+    internal static bool RestartWanted { get; private set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -28,13 +32,13 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown; // Closing the window only hides it.
             VaultEngine? engine = null;
             MainViewModel main;
             try
             {
                 engine = OperatingSystem.IsWindows() ? CreateEngine() : null;
-                main = engine is null ? new MainViewModel() : new MainViewModel(engine);
+                main = engine is null ? new MainViewModel() : new MainViewModel(engine, OperatingSystem.IsWindows() && Environment.ProcessPath is { } program ? new WindowsStartup(program) : null);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -47,8 +51,11 @@ public partial class App : Application
                 main.ThemeChanged += UseTheme;
             }
             var window = new MainWindow { DataContext = main };
-            desktop.MainWindow = window;
+            // Started by Windows, so stay in the tray until someone opens the window. A problem is always shown.
+            var inTray = engine is not null && desktop.Args?.Contains(IStartup.TrayArgument) == true;
+            if (!inTray) desktop.MainWindow = window;
             if (engine is not null) Run(engine, main, window, desktop);
+            else window.Closed += (_, _) => desktop.Shutdown();
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -101,6 +108,11 @@ public partial class App : Application
         tray.Clicked += (_, _) => ShowWindow();
         TrayIcon.SetIcons(this, [tray]);
         main.CloseConfirmed += Quit;
+        main.RestartRequested += () =>
+        {
+            RestartWanted = true;
+            Quit();
+        };
         ShowRequested = () => Dispatcher.UIThread.Post(ShowWindow);
 
         void ShowWindow()
@@ -138,7 +150,7 @@ public partial class App : Application
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static VaultEngine CreateEngine()
     {
-        var paths = new VaultPaths(VaultPaths.TestFolder);
+        var paths = FolderSettings.Load(VaultPaths.TestFolder);
         var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }; // ApiClient sets its own limits.
         return new VaultEngine(paths, new ExcelWorkbookProbe(), new ApiClient(http, new CredentialTokenStore()), new WindowsPowerGuard(), new ShellFileOpener(),
             writer => [new ShareSpeedProbe(paths, writer), new ExcelSpeedProbe(paths, writer)],

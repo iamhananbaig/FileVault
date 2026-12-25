@@ -5,7 +5,7 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Classes="heading" Margin="12,8" Text="Waiting for you" />
                 <Panel>
-                    <TextBlock Classes="empty" Text="Nothing is waiting in Downloads or Desktop." IsVisible="{Binding !Unfiled.Count}" />
+                    <TextBlock Classes="empty" Text="Nothing is waiting in the folders you watch." IsVisible="{Binding !Unfiled.Count}" />
                     <ScrollViewer>
                         <ItemsControl Classes="rows" ItemsSource="{Binding Unfiled}">
                             <ItemsControl.ItemTemplate>

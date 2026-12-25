@@ -8,12 +8,17 @@ namespace FileVault.Windows;
 public sealed class SingleInstance : IDisposable
 {
     private readonly EventWaitHandle _show;
-    private readonly RegisteredWaitHandle _waiting;
+    private readonly ManualResetEvent _stop = new(false);
+    private readonly Thread _waiting;
 
     private SingleInstance(EventWaitHandle show)
     {
         _show = show;
-        _waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => ShowRequested?.Invoke(), null, Timeout.Infinite, executeOnlyOnce: false);
+        _waiting = new Thread(() =>
+        {
+            while (WaitHandle.WaitAny([_show, _stop]) == 0) ShowRequested?.Invoke();
+        }) { IsBackground = true, Name = "Second start" };
+        _waiting.Start();
     }
 
     /// <summary>Raised on a background thread.</summary>
@@ -30,10 +35,13 @@ public sealed class SingleInstance : IDisposable
         return null;
     }
 
+    /// <summary>The name is free when this returns, so a restart is not taken for a second copy.</summary>
     public void Dispose()
     {
-        _waiting.Unregister(null);
+        _stop.Set();
+        _waiting.Join();
         _show.Dispose();
+        _stop.Dispose();
     }
 
     [DllImport("user32.dll")]

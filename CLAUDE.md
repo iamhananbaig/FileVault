@@ -7,17 +7,19 @@ The full spec is `File Vault development spec.md`. IDs such as V1 or P6 refer to
 
 **Phases 1 (trial), 2 (filing), 3 (versions), 4 (daily use) and 5 (cases) are built, with users and roles.**
 Postponed by the user on 2026-12-25: the phase 1 trial on the real Samba share, and the Docker tests (to be done on Linux). MySQL is tested on this PC. Both must pass before any real use.
-Do not build phase 7 (hearings and appeals) until the pilot, phase 6, has been done.
+Phase 6 is the pilot, run by the users: see `PILOT.md`. Do not build phase 7 (hearings and appeals) until it has been done.
 
 ## File safety: these rules come first
 
 - **Never delete user files.** This includes everything in `_History`. Never overwrite, move or rename them either, unless a spec requirement in the current phase calls for it.
-- **Never write outside the test folder, `D:\samba`.** It stands in for the Samba share for now. This covers everything the app writes: versions, logs, settings, records and temporary files. Reading elsewhere is fine.
-- Stand-ins for this PC's own folders (Downloads, Desktop, Recovery, queue) are in `D:\samba\_TestPC`. Never touch the real ones until the user approves it.
-- Two approved exceptions: a filed original moves from the stand-in Downloads or Desktop to Recovery (F7), and the refresh token is kept in Windows Credential Manager.
+- **The app writes only in its own folder (`D:\samba` for now), the vault and the watched folders.** The user made the last two configurable on 2026-12-25. They are the test folders until someone chooses others in Settings.
+- In a watched folder the app may only save dropped files and move a filed original to Recovery.
+- Development and tests stay in `D:\samba`. Only the user points the app at real folders, such as Downloads or the share. Never do it for them.
+- Two approved exceptions: a filed original moves from a watched folder to Recovery (F7), and the refresh token is kept in Windows Credential Manager.
 - Automated tests follow the same rule. They write only under `D:\samba\_Tests`.
-- All writes go through one guarded class that resolves the full path and refuses anything outside the test folder. Do not call `File.Write*`, `File.Copy`, `File.Move` or similar anywhere else.
-- Define the test folder path in one place only, so it can later be changed to the real share.
+- All writes go through one guarded class that resolves the full path and refuses anything outside those folders. Do not call `File.Write*`, `File.Copy`, `File.Move` or similar anywhere else.
+- Define the app's own folder in one place only (`VaultPaths.TestFolder`). Read the others through `FolderSettings.Load`.
+- Never create a vault that is missing. An empty one makes every filed document look missing.
 
 These rules are about the app and its tests. Source code and build output stay in this repository.
 
@@ -51,6 +53,7 @@ These rules are about the app and its tests. Source code and build output stay i
 ## Commands
 
 - Build: `dotnet build`
+- Release copy: `bash tools/release.sh`
 - Test: `bash tools/test.sh` runs everything in parallel groups, and works while the app is running. `dotnet test` works too.
 - Tests without Excel: `dotnet test --filter "Needs!=Excel"`
 - Tests marked `Needs=Excel` start the real Excel. The speed test needs Excel to be closed.

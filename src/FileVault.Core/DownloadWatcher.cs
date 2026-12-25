@@ -4,7 +4,7 @@ public enum SeenState { Asked, Later, Filing, Ignored }
 
 public sealed record SeenFile(string Path, FileStamp Stamp, SeenState State, DateTimeOffset At = default);
 
-/// <summary>Notices finished files in Downloads and Desktop, asks about each one once (F1), and reminds once a day (F5).</summary>
+/// <summary>Notices finished files in the watched folders, asks about each one once (F1), and reminds once a day (F5).</summary>
 public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWorkbookProbe probe, TimeSpan poll, TimeProvider time)
 {
     // Entries about the watcher itself. A path can never contain "|".
@@ -54,17 +54,14 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
 
     public async Task RunAsync(CancellationToken cancel)
     {
-        writer.CreateDirectory(paths.Downloads);
-        writer.CreateDirectory(paths.Desktop);
-        if (_seen.Find(Baseline) is null)
-        {
-            // The first run must not ask about everything already there.
-            foreach (var (path, stamp) in Candidates())
-                if (_seen.Find(path) is null) _seen.Save(new SeenFile(path, stamp, SeenState.Ignored, time.GetUtcNow()));
-            _seen.Save(new SeenFile(Baseline, default, SeenState.Ignored, time.GetUtcNow()));
-        }
+        // Only the test folders are made here. Folders chosen in Settings must already exist.
+        if (paths.IsStandard) foreach (var folder in paths.WatchFolders) writer.CreateDirectory(folder);
+        // A folder that is watched again later starts afresh, as if it were new.
+        foreach (var old in _seen.All.Where(f => f.Path.StartsWith(Baseline, StringComparison.Ordinal) && f.State == SeenState.Ignored
+            && !paths.WatchFolders.Any(folder => IsBaselineOf(f.Path, folder))).ToList())
+            _seen.Save(old with { State = SeenState.Later });
         // Asked, but the app closed before an answer: ask again.
-        foreach (var file in _seen.All.Where(f => f.State == SeenState.Asked && File.Exists(f.Path))) Found?.Invoke(file.Path);
+        foreach (var file in _seen.All.Where(f => f.State == SeenState.Asked && File.Exists(f.Path) && IsWatched(f.Path))) Found?.Invoke(file.Path);
 
         while (true)
         {
@@ -89,11 +86,28 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
 
     private DateTime Day(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).Date;
 
-    private IEnumerable<SeenFile> Waiting() => _seen.All.Where(f => f.State is SeenState.Later or SeenState.Asked && File.Exists(f.Path));
+    private IEnumerable<SeenFile> Waiting() => _seen.All.Where(f => f.State is SeenState.Later or SeenState.Asked && IsWatched(f.Path) && File.Exists(f.Path));
+
+    /// <summary>The first look at a folder must not ask about everything already in it.</summary>
+    private void SetBaselines()
+    {
+        foreach (var folder in paths.WatchFolders.Where(Directory.Exists))
+        {
+            if (_seen.All.Any(f => f.State == SeenState.Ignored && IsBaselineOf(f.Path, folder))) continue;
+            foreach (var (path, stamp) in Candidates(folder))
+                if (_seen.Find(path) is null) _seen.Save(new SeenFile(path, stamp, SeenState.Ignored, time.GetUtcNow()));
+            _seen.Save(new SeenFile(Baseline + folder, default, SeenState.Ignored, time.GetUtcNow()));
+        }
+    }
+
+    /// <summary>The key without a folder is from before folders could be chosen, and covers the test folders.</summary>
+    private bool IsBaselineOf(string key, string folder) => key.Equals(Baseline + folder, StringComparison.OrdinalIgnoreCase)
+        || (key == Baseline && (folder == paths.Downloads || folder == paths.Desktop));
 
     private void Check()
     {
-        var current = Candidates().ToList();
+        SetBaselines();
+        var current = paths.WatchFolders.Where(Directory.Exists).SelectMany(Candidates).ToList();
         foreach (var (path, stamp) in current)
         {
             var known = _seen.Find(path);
@@ -110,10 +124,9 @@ public sealed class DownloadWatcher(VaultPaths paths, GuardedWriter writer, IWor
     }
 
     private bool IsWatched(string path) => Path.GetDirectoryName(path) is { } folder
-        && (folder.Equals(paths.Downloads, StringComparison.OrdinalIgnoreCase) || folder.Equals(paths.Desktop, StringComparison.OrdinalIgnoreCase));
+        && paths.WatchFolders.Contains(folder, StringComparer.OrdinalIgnoreCase);
 
-    private IEnumerable<(string Path, FileStamp Stamp)> Candidates() =>
-        from folder in new[] { paths.Downloads, paths.Desktop }
+    private static IEnumerable<(string Path, FileStamp Stamp)> Candidates(string folder) =>
         from path in Directory.EnumerateFiles(folder)
         where VaultPaths.IsDocument(path)
         let stamp = FileStamp.Read(path)

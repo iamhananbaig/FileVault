@@ -1,6 +1,50 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:FileVault.ViewModels" xmlns:core="using:FileVault.Core"
              x:Class="FileVault.Views.SettingsView" x:DataType="vm:SettingsViewModel">
-    <Border Classes="card" Width="480" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <ScrollViewer><StackPanel Spacing="20" Width="640" HorizontalAlignment="Left">
+    <Border Classes="card" DataContext="{Binding Folders}">
+        <StackPanel Spacing="12">
+            <TextBlock Classes="heading" Text="Folders on this PC" />
+            <StackPanel><TextBlock Classes="label" Text="Vault, where filed documents are kept" />
+                <Grid ColumnDefinitions="*,8,Auto">
+                    <TextBox Text="{Binding Vault}" AutomationProperties.Name="Vault folder" />
+                    <Button Grid.Column="2" Content="Browse…" Click="BrowseVault" AutomationProperties.Name="Browse for the vault folder" />
+                </Grid>
+                <TextBlock Classes="quiet wrap" Margin="0,4,0,0" Text="Use the same shared folder on every PC. File Vault does not move documents that are already filed." />
+            </StackPanel>
+            <StackPanel><TextBlock Classes="label" Text="Watched folders, where new files are noticed" />
+                <ItemsControl ItemsSource="{Binding Watched}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:WatchedRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                <TextBlock Classes="cut" VerticalAlignment="Center" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
+                                <Button Grid.Column="1" Content="Remove" Command="{Binding Owner.RemoveCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Path, StringFormat='Stop watching {0}'}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Margin="0,6,0,0" Content="Add a folder…" Click="AddWatched" />
+                <TextBlock Classes="quiet wrap" Margin="0,8,0,0" Text="Files already in a folder you add are left alone. A file you do file is moved to the Recovery folder once its copies are checked. Files dropped on this window are saved in the first folder." />
+            </StackPanel>
+            <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <Border Classes="notice warn" IsVisible="{Binding Question, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Spacing="8"><TextBlock Classes="wrap" Text="{Binding Question}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="Use this folder anyway" Command="{Binding AgreeCommand}" /><Button Classes="accent" Content="Cancel" Command="{Binding UndoCommand}" /></StackPanel>
+                </StackPanel>
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="accent" Content="Save and restart File Vault" Command="{Binding SaveCommand}" />
+                <Button Content="Undo changes" Command="{Binding UndoCommand}" />
+                <Button Content="Use the test folders" Command="{Binding UseStandardCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+    <Border Classes="card" IsVisible="{Binding CanStartWithWindows}">
+        <StackPanel Spacing="4">
+            <CheckBox Content="Start File Vault when I sign in to Windows" IsChecked="{Binding StartsWithWindows}" />
+            <TextBlock Classes="quiet wrap" Text="It starts in the tray, so files are noticed and versioned without opening this window." />
+        </StackPanel>
+    </Border>
+    <Border Classes="card" IsVisible="{Binding CanManageBackup}">
         <StackPanel Spacing="12">
             <TextBlock Classes="heading" Text="Nightly database backup" />
             <TextBlock Classes="quiet wrap" Text="The chosen PC must stay on at night, with its user signed in. The screen can be locked. It also stores versions of files changed on PCs without File Vault." />
@@ -17,4 +61,5 @@
             </StackPanel>
         </StackPanel>
     </Border>
+    </StackPanel></ScrollViewer>
 </UserControl>
