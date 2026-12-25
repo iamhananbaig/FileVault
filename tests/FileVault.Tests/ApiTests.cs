@@ -9,7 +9,8 @@ namespace FileVault.Tests;
 /// <summary>The real Laravel API with its own SQLite database under D:\samba\_Tests.</summary>
 public sealed class ApiServer : IDisposable
 {
-    public const string BackupKey = "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=";
+    /// <summary>Made for each test run, so no key is kept in the code.</summary>
+    public static readonly (string Public, string Secret) Keys = NewKeys();
     private static readonly string Api = FindApi();
     private readonly string _folder = Path.Combine(new TestVault().Paths.Root, "api");
     private readonly List<Process> _running = [];
@@ -19,7 +20,7 @@ public sealed class ApiServer : IDisposable
         foreach (var part in new[] { "app/backups", "framework/cache", "framework/views", "logs", "tmp" })
             Directory.CreateDirectory(Path.Combine(_folder, part));
         File.WriteAllBytes(Path.Combine(_folder, "db.sqlite"), []);
-        using var seed = Process.Start(Php(Path.Combine(AppContext.BaseDirectory, "seed-api.php"), Api, BackupKey))!;
+        using var seed = Process.Start(Php(Path.Combine(AppContext.BaseDirectory, "seed-api.php"), Api, Keys.Public))!;
         var output = seed.StandardOutput.ReadToEnd();
         Assert.True(output.EndsWith("ready"), output + seed.StandardError.ReadToEnd());
         Ports = [FreePort(), FreePort()];
@@ -82,9 +83,19 @@ public sealed class ApiServer : IDisposable
             ["DB_CONNECTION"] = "sqlite", ["DB_DATABASE"] = Path.Combine(_folder, "db.sqlite"),
             ["DB_BUSY_TIMEOUT"] = "10000", ["DB_TRANSACTION_MODE"] = "IMMEDIATE",
             ["CACHE_STORE"] = "array", ["SESSION_DRIVER"] = "array", ["LOG_CHANNEL"] = "single", ["BCRYPT_ROUNDS"] = "4",
-            ["BACKUP_PUBLIC_KEY"] = BackupKey,
+            ["BACKUP_PUBLIC_KEY"] = Keys.Public,
         }) info.Environment[name] = value;
         return info;
+    }
+
+    private static (string, string) NewKeys()
+    {
+        var info = new ProcessStartInfo(FindPhp()) { RedirectStandardOutput = true, CreateNoWindow = true };
+        info.ArgumentList.Add("-r");
+        info.ArgumentList.Add("$k = sodium_crypto_box_keypair(); echo base64_encode(sodium_crypto_box_publickey($k)), ' ', base64_encode(sodium_crypto_box_secretkey($k));");
+        using var php = Process.Start(info)!;
+        var keys = php.StandardOutput.ReadToEnd().Split(' ');
+        return (keys[0], keys[1]);
     }
 
     private static string FindPhp()

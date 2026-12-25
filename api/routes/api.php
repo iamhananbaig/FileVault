@@ -77,6 +77,7 @@ Route::middleware('auth:api')->group(function () {
         // The chosen PC makes the backup, whoever is signed in there. The file is encrypted, and every PC needs the plan.
         Route::get('/settings', [SettingController::class, 'index']);
         Route::post('/backups', [BackupController::class, 'store']);
+        Route::post('/backups/restore', [BackupController::class, 'restore'])->middleware('throttle:10,1');
         Route::get('/backups/{backup}/file', [BackupController::class, 'file']);
         Route::post('/backups/{backup}/confirm', [BackupController::class, 'confirm']);
 

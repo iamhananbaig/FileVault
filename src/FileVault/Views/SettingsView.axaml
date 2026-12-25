@@ -25,5 +25,40 @@
             </StackPanel>
         </StackPanel>
     </Border>
+    <Border Classes="card" IsVisible="{Binding CanManageBackup}">
+        <StackPanel Spacing="12">
+            <TextBlock Classes="heading" Text="Backups of the database" />
+            <TextBlock Classes="quiet wrap" Text="A backup holds cases, dates, people and the list of versions. It is encrypted and stored in the vault. Your Excel, Word and PDF files are not in it." />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Classes="accent" Content="Back up now" IsEnabled="{Binding !IsBusy}" Command="{Binding BackUpNowCommand}" />
+                <TextBlock Classes="wrap" VerticalAlignment="Center" Text="{Binding BackupDone}" />
+            </StackPanel>
+            <TextBlock Classes="error" Text="{Binding BackupError}" IsVisible="{Binding BackupError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+            <Border Classes="notice warn" IsVisible="{Binding Restoring, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Spacing="12">
+                    <TextBlock Classes="strong wrap"><Run Text="Restore the backup of " /><Run Text="{Binding Restoring.When, Mode=OneWay}" /><Run Text="?" /></TextBlock>
+                    <TextBlock Classes="wrap" Text="This replaces the database for everyone. Cases, dates and versions entered since then are no longer listed. No file in the vault is changed, but documents filed since then have to be filed again. A backup of how it is now is stored first, so you can go back. Everyone is signed out." />
+                    <StackPanel><TextBlock Classes="label" Text="Secret key of the backups" /><TextBox Text="{Binding SecretKey}" PasswordChar="•" AutomationProperties.Name="Secret key" /></StackPanel>
+                    <StackPanel><TextBlock Classes="label" Text="Your password" /><TextBox Text="{Binding Password}" PasswordChar="•" AutomationProperties.Name="Your password" /></StackPanel>
+                    <CheckBox Content="Everyone else has closed their files, and I want to replace the database" IsChecked="{Binding Understood}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Classes="accent" Content="Replace the database" IsEnabled="{Binding !IsBusy}" Command="{Binding RestoreCommand}" />
+                        <Button Content="Cancel" IsEnabled="{Binding !IsBusy}" Command="{Binding CancelRestoreCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Classes="quiet" Text="No backups in the vault yet." IsVisible="{Binding !Backups.Count}" />
+            <ScrollViewer MaxHeight="260">
+                <ItemsControl ItemsSource="{Binding Backups}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:BackupRow">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4,12,4">
+                        <StackPanel><TextBlock Text="{Binding When}" /><TextBlock Classes="quiet" Text="{Binding Details}" /></StackPanel>
+                        <Button Grid.Column="1" Content="Restore…" VerticalAlignment="Center" IsVisible="{Binding Owner.CanRestore}" Command="{Binding Owner.AskRestoreCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            </ScrollViewer>
+        </StackPanel>
+    </Border>
     </StackPanel></ScrollViewer>
 </UserControl>

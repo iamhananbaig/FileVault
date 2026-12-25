@@ -206,6 +206,7 @@ public partial class MainViewModel : ViewModelBase
     {
         Page = page;
         if (page == Page.People) _ = People!.LoadAsync();
+        if (page == Page.Settings && CanManageSettings) _ = Settings!.LoadBackupsAsync();
         if (page is Page.Cases or Page.Home) _ = Cases!.LoadAsync();
     }
 
@@ -308,7 +309,7 @@ public partial class MainViewModel : ViewModelBase
         var wasSignedIn = User is not null;
         User = _engine!.Api.User;
         if (User is not null) _signedOut = false;
-        else if (wasSignedIn && !_signedOut) _ = AskSignInAsync("Your session has ended. Sign in again. Until then, new versions wait on this PC.");
+        else if (wasSignedIn && !_signedOut) _ = AskSignInAsync(_engine.Api.EndedBecause ?? "Your session has ended. Sign in again. Until then, new versions wait on this PC.");
         NewPassword = User?.MustChangePassword == true ? NewPassword ?? new NewPasswordViewModel(_engine) : null;
         if (!IsReady)
         {
@@ -321,6 +322,7 @@ public partial class MainViewModel : ViewModelBase
         Error = null;
         await Departments!.LoadAsync();
         Settings!.CanManageBackup = CanManageSettings;
+        Settings.CanRestore = User.IsAdmin;
         if (CanManageSettings) await Settings!.LoadAsync();
         Files!.RefreshDrafts();
         _ = KeepFilesFreshAsync(User.Id);

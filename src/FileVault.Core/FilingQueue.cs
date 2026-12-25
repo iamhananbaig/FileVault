@@ -126,7 +126,8 @@ public sealed class FilingQueue(
         var main = paths.FromRelative(item.Reserved.RelativePath);
         if (!item.MainStarted)
         {
-            if (File.Exists(main)) throw new InvalidDataException($"A file with this name is already in the vault: {item.Reserved.RelativePath}");
+            // The same content is fine: after the database was restored, a filed document may have to be filed again.
+            if (File.Exists(main) && await FileCopier.HashAsync(main, cancel) != item.Sha256) throw new InvalidDataException($"A file with this name is already in the vault: {item.Reserved.RelativePath}");
             Save(item = item with { MainStarted = true });
         }
         if (!File.Exists(main))

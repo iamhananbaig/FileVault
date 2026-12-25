@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Support\BackupCrypt;
 use App\Support\DatabaseBackup;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use PDO;
 use RuntimeException;
@@ -22,6 +23,8 @@ class BackupTest extends TestCase
         config(['vault.backup_public_key' => $this->keys['public']]);
         $this->dir = sys_get_temp_dir().'/vault-test-'.bin2hex(random_bytes(6));
         mkdir($this->dir);
+        mkdir($this->dir.'/framework');
+        mkdir($this->dir.'/app');
         $this->app->useStoragePath($this->dir);
     }
 
@@ -41,7 +44,7 @@ class BackupTest extends TestCase
         $this->choosePc();
         $this->reserve(['subject' => "It's a \"test\"\nنوٹس"])->assertCreated();
         $backup = $this->make()->assertCreated();
-        $this->assertSame(now()->toDateString().'_vault-db.sql.gz.enc', $backup->json('file_name'));
+        $this->assertMatchesRegularExpression('/^'.now()->toDateString().'_\d{6}_vault-db\.sql\.gz\.enc$/', $backup->json('file_name'));
 
         $id = $backup->json('id');
         $encrypted = "{$this->dir}/copy.enc";
@@ -62,6 +65,96 @@ class BackupTest extends TestCase
             $copy->exec($sql);
             $this->assertSame("It's a \"test\"\nنوٹس", $copy->query('select subject from files')->fetchColumn());
         }
+    }
+
+    /** Makes a manual backup and returns the downloaded file. */
+    private function manual(): string
+    {
+        $backup = $this->as()->postJson('/api/v1/backups', ['manual' => true])->assertCreated();
+        $path = "{$this->dir}/{$backup->json('file_name')}";
+        file_put_contents($path, $this->as()->get("/api/v1/backups/{$backup->json('id')}/file")->assertOk()->streamedContent());
+        $this->as()->postJson("/api/v1/backups/{$backup->json('id')}/confirm", ['sha256' => $backup->json('sha256')])->assertOk();
+
+        return $path;
+    }
+
+    private function restore(string $path, array $data = [], ?string $token = null)
+    {
+        return $this->as($token)->post('/api/v1/backups/restore', $data + [
+            'backup' => new UploadedFile($path, basename($path), null, null, true), 'secret_key' => $this->keys['secret'], 'password' => 'password12',
+        ], ['Accept' => 'application/json']);
+    }
+
+    public function test_any_pc_can_make_manual_backups_when_the_role_allows_it(): void
+    {
+        $this->manual();
+        $this->manual(); // In the same second.
+        $this->assertDatabaseCount('backups', 2);
+        $this->choosePc();
+        $this->make()->assertCreated(); // The nightly one is still made.
+        $this->makeUser('s@test.local');
+        $staff = $this->login('s@test.local', self::PC2)->json('access_token');
+        $this->as($staff)->postJson('/api/v1/backups', ['manual' => true])->assertForbidden();
+        $this->restore($this->manualAgain(), token: $staff)->assertForbidden();
+    }
+
+    private function manualAgain(): string
+    {
+        $this->travel(1)->minutes();
+
+        return $this->manual();
+    }
+
+    public function test_restoring_brings_everything_back_and_signs_everyone_out(): void
+    {
+        $this->reserve(['subject' => "It's a \"test\"; \\ 100%\nنوٹس"])->assertCreated();
+        $path = $this->manual();
+        $this->reserve(['subject' => 'Added later'])->assertCreated();
+        $this->makeUser('later@test.local');
+        $old = $this->token;
+        $refresh = $this->login('admin@test.local')->json('refresh_token');
+        DB::commit(); // As in real use: dropping tables cannot be part of a transaction.
+
+        $this->restore($path)->assertNoContent();
+        $this->assertSame(["It's a \"test\"; \\ 100%\nنوٹس"], DB::table('files')->pluck('subject')->all());
+        $this->assertSame(['admin@test.local'], DB::table('users')->pluck('email')->all());
+        $this->assertStringContainsString(basename($path), DB::table('audit_log')->where('action', 'backup.restored')->value('description'));
+        $this->as($old)->getJson('/api/v1/auth/me')->assertUnauthorized();
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $refresh])->assertUnauthorized();
+        $this->token = $this->login('admin@test.local')->json('access_token');
+        $this->reserve(['subject' => 'Works again'])->assertCreated();
+        $this->assertFalse(app()->isDownForMaintenance());
+    }
+
+    public function test_a_restore_that_cannot_work_changes_nothing(): void
+    {
+        $this->reserve(['subject' => 'Keep me'])->assertCreated();
+        $path = $this->manual();
+        $this->reserve(['subject' => 'And me'])->assertCreated();
+        $this->restore($path, ['check_only' => '1'])->assertNoContent();
+        $this->assertDatabaseHas('files', ['subject' => 'And me']);
+        $this->restore($path, ['password' => 'wrong'])->assertJsonValidationErrors('password');
+        $this->restore($path, ['secret_key' => BackupCrypt::newKeys()['secret']])->assertUnprocessable();
+        $this->restore($path, ['secret_key' => 'nonsense'])->assertUnprocessable();
+
+        // Opens with the key, but was cut short, is from a newer server, or breaks half way through.
+        BackupCrypt::decrypt($path, "{$this->dir}/good", $this->keys['secret']);
+        $sql = gzdecode(file_get_contents("{$this->dir}/good"));
+        $bad = [
+            'not a complete' => str_replace(DatabaseBackup::LAST_LINE, '', $sql),
+            'newer version' => str_replace('_create_vault_tables', '_from_the_future', $sql),
+            'put back' => str_replace(DatabaseBackup::LAST_LINE, "THIS IS NOT SQL;\n".DatabaseBackup::LAST_LINE, $sql),
+        ];
+        DB::commit();
+        $this->travel(2)->minutes(); // Past the limit on tries.
+        foreach ($bad as $why => $text) {
+            file_put_contents("{$this->dir}/bad", gzencode($text));
+            BackupCrypt::encrypt("{$this->dir}/bad", "{$this->dir}/bad.enc", $this->keys['public']);
+            $this->assertStringContainsString($why, $this->restore("{$this->dir}/bad.enc")->assertUnprocessable()->json('message'));
+            $this->assertSame(['Keep me', 'And me'], DB::table('files')->orderBy('id')->pluck('subject')->all());
+            $this->as()->getJson('/api/v1/auth/me')->assertOk(); // Still signed in.
+        }
+        $this->assertSame([], glob($this->dir.'/app/tmp/*'));
     }
 
     public function test_only_the_chosen_pc_can_make_a_backup(): void

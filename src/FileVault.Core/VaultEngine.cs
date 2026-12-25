@@ -142,6 +142,14 @@ public sealed class VaultEngine : IAsyncDisposable
         return null;
     }
 
+    /// <summary>Replaces the database. Work that still waits on this PC belongs to the database as it is now, so it goes first.</summary>
+    public Task<string> RestoreDatabaseAsync(string backup, string secretKey, string password)
+    {
+        if (Queue.Unfinished > 0 || Versions.HeldCount > 0 || History.Drafts.Count > 0)
+            throw new InvalidDataException("Files or edits are still waiting on this PC, or a draft is open. Finish those before restoring.");
+        return Backup.RestoreAsync(backup, secretKey, password, _stop.Token);
+    }
+
     /// <summary>System, Light or Dark.</summary>
     public void SaveTheme(string theme) => _settings.Save(Settings with { Theme = theme });
 

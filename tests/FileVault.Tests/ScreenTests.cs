@@ -194,11 +194,13 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             await main.Departments.AddDepartmentCommand.ExecuteAsync(null);
             Assert.Equal(2, main.Departments.Departments.Count);
 
+            await BackUpAndRestoreAsync();
+
             // The session ends by itself: here because the password was changed on another PC.
             var otherPc = new ApiClient(new HttpClient(), new MemoryTokenStore());
             await otherPc.LoginAsync(server.Url(), "admin@test.local", "password12", Guid.NewGuid(), default);
             await otherPc.ChangePasswordAsync("password12", "password34", "password34", default);
-            await TestVault.Until(() => main.ShowSignIn && signInAsked == 2, "the question to sign in again");
+            await TestVault.Until(() => main.ShowSignIn && signInAsked == 3, "the question to sign in again");
             Assert.Contains("has ended", main.SignIn.Error);
             main.SignIn.Password = "password34";
             await main.SignIn.SignInCommand.ExecuteAsync(null);
@@ -207,7 +209,7 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             Assert.True(main.CanClose());
             await main.SignOutCommand.ExecuteAsync(null);
             await TestVault.Until(() => main.ShowSignIn, "sign-out");
-            Assert.Equal(2, signInAsked); // Signing out on purpose asks nothing.
+            Assert.Equal(3, signInAsked); // Signing out on purpose asks nothing.
             window.Close();
             await engine.DisposeAsync();
             return true;
@@ -484,6 +486,48 @@ public sealed class ScreenTests(ApiServer server) : IClassFixture<ApiServer>
             }
 
             Task FiledAsync(string name) => TestVault.Until(() => main.Queue.Any(q => q.Name == name && q.IsFiled), $"{name} to be filed");
+
+            // Back up by hand, change something, and go back to the backup.
+            async Task BackUpAndRestoreAsync()
+            {
+                var settings = main.Settings!;
+                main.GoCommand.Execute(Page.Settings);
+                Assert.True(settings.CanRestore);
+                await settings.BackUpNowCommand.ExecuteAsync(null);
+                Assert.Null(settings.BackupError);
+                Assert.Contains("_manual_vault-db", settings.BackupDone);
+                var backup = Assert.Single(settings.Backups);
+                await engine.Api.AddDepartmentAsync("LATER", "Added after the backup", default);
+                var filed = Directory.GetFiles(_vault.Paths.Vault, "*", SearchOption.AllDirectories).Where(f => !f.Contains("_Backup")).Order().ToList();
+
+                settings.AskRestoreCommand.Execute(backup);
+                (settings.SecretKey, settings.Password) = (ApiServer.Keys.Secret, "password12");
+                await settings.RestoreCommand.ExecuteAsync(null);
+                Assert.Equal("Tick the box to confirm.", settings.BackupError);
+                (settings.Understood, settings.Password) = (true, "not mine");
+                await settings.RestoreCommand.ExecuteAsync(null);
+                Assert.Contains("password is not correct", settings.BackupError);
+                Assert.True(main.IsReady);
+                Assert.Single(settings.Backups); // A typing mistake stores nothing.
+                settings.Password = "password12";
+                window.Height = 1500;
+                Save(window, "8b-restore");
+                window.Height = 780;
+                await settings.RestoreCommand.ExecuteAsync(null);
+                Assert.Null(settings.BackupError);
+                Assert.Equal(("", ""), (settings.SecretKey, settings.Password));
+                await TestVault.Until(() => main.ShowSignIn && signInAsked == 2, "the sign-in after restoring");
+                Assert.Contains("was restored", main.SignIn!.Error);
+                Save(window, "8c-restored");
+
+                main.SignIn.Password = "password12";
+                await main.SignIn.SignInCommand.ExecuteAsync(null);
+                await TestVault.Until(() => main.IsReady, "the sign-in");
+                Assert.DoesNotContain(await engine.Api.DepartmentsAsync(default), d => d.Code == "LATER");
+                await settings.LoadBackupsAsync();
+                Assert.Equal(2, settings.Backups.Count); // Also how it was just before, so there is a way back.
+                Assert.Equal(filed, Directory.GetFiles(_vault.Paths.Vault, "*", SearchOption.AllDirectories).Where(f => !f.Contains("_Backup")).Order());
+            }
 
             async Task ManagePeopleAsync()
             {

@@ -34,6 +34,7 @@ These rules are about the app and its tests. Source code and build output stay i
 - A due date for a hearing or an order's next step ends only by recording the result or the step.
 - Roles: `App\Models\Role::PERMISSIONS` lists every permission. Saving versions needs none, because refusing it could lose work. Nobody can hand out a permission they lack.
 - Sign-in: 15-minute JWT plus a rotating refresh token. The user and device are checked on every request, so disabling either works at once.
+- Backups: made at night by the chosen PC, or by hand in Settings. Restoring (admins only) goes through `DatabaseRestore`: check everything first, store a backup of now, and load the old data again if anything fails. It never touches files in the vault. The secret key is never saved or logged.
 - Lock the parent row before any plain read in a transaction that gives out names or numbers.
 - Docker: `docker-compose.yml`, `web/` (nginx) and `deploy/DEPLOY.md`.
 

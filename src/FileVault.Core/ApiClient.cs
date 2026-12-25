@@ -60,6 +60,7 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     private Uri? _server;
     private Guid _device;
     private volatile string? _access;
+    private volatile string? _endReason;
 
     private sealed record TokenReply(string AccessToken, string RefreshToken, UserInfo? User, long? DeviceId);
     private sealed record ErrorReply(string? Message, string? Code);
@@ -73,6 +74,9 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
     public event Action? Changed;
 
     public UserInfo? User { get; private set; }
+
+    /// <summary>Why the last session ended, when there is something to say about it.</summary>
+    public string? EndedBecause { get; private set; }
     public long? DeviceId { get; private set; }
 
     /// <summary>Only https is allowed, except on this PC while testing.</summary>
@@ -155,6 +159,37 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
 
     public async Task<BackupInfo> CreateBackupAsync(DateOnly date, CancellationToken cancel) =>
         (await SendAsync<BackupInfo>(HttpMethod.Post, "backups", new { backup_date = date }, cancel))!;
+
+    /// <summary>A backup made by hand, which any PC may carry to the vault.</summary>
+    public async Task<BackupInfo> CreateManualBackupAsync(CancellationToken cancel) => (await SendAsync<BackupInfo>(HttpMethod.Post, "backups", new { manual = true }, cancel))!;
+
+    /// <summary>Replaces the whole database. Everyone is signed out afterwards, including here.</summary>
+    /// <param name="checkOnly">Only finds out whether the password, the key and the backup are right.</param>
+    public async Task RestoreDatabaseAsync(string backup, string secretKey, string password, bool checkOnly, CancellationToken cancel)
+    {
+        // Set first, because another request may notice the ended session before this one is answered.
+        if (!checkOnly) _endReason = "The database was restored. Sign in again, with the password you had when that backup was made.";
+        try
+        {
+            await SendRestoreAsync(backup, secretKey, password, checkOnly, cancel);
+            if (!checkOnly) EndSession();
+        }
+        finally
+        {
+            _endReason = null;
+        }
+    }
+
+    private async Task SendRestoreAsync(string backup, string secretKey, string password, bool checkOnly, CancellationToken cancel)
+    {
+        await SendAsync<object>(HttpMethod.Post, "backups/restore", (Func<HttpContent>)(() => new MultipartFormDataContent
+        {
+            { new StringContent(secretKey), "secret_key" },
+            { new StringContent(password), "password" },
+            { new StringContent(checkOnly ? "1" : "0"), "check_only" },
+            { new StreamContent(File.OpenRead(backup)), "backup", Path.GetFileName(backup) },
+        }), cancel);
+    }
 
     public Task ConfirmBackupAsync(long id, string sha256, CancellationToken cancel) =>
         SendAsync<object>(HttpMethod.Post, $"backups/{id}/confirm", new { sha256 }, cancel);
@@ -381,6 +416,7 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
 
     private void EndSession()
     {
+        EndedBecause = _endReason ?? (User is null ? EndedBecause : null);
         _access = null;
         if (_server is not null) tokens.Clear(_server.Authority);
         if (User is null) return;
@@ -450,10 +486,12 @@ public sealed class ApiClient(HttpClient http, ITokenStore tokens) : IVersionReg
         using var request = new HttpRequestMessage(method, uri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
-        // Making a backup is the one slow request.
+        // Made afresh for each try, because sending a file uses it up.
+        if (body is Func<HttpContent> make) request.Content = make();
+        else if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+        // Making and restoring a backup are the slow requests.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        limit.CancelAfter(uri.AbsolutePath.EndsWith("/backups", StringComparison.Ordinal) ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(30));
+        limit.CancelAfter(uri.AbsolutePath.EndsWith("/backups", StringComparison.Ordinal) || uri.AbsolutePath.EndsWith("/backups/restore", StringComparison.Ordinal) ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(30));
         try
         {
             return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);

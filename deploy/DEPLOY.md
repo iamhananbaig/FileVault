@@ -45,12 +45,16 @@ docker compose exec app php artisan app:create-admin you@example.com --name="You
 
 Then add a public hostname in the tunnel with the service `http://localhost:5055`. Don't put Zero Trust Access in front of it: the Windows app can't pass that sign-in.
 
+## Restoring a backup
+
+An admin can do this in the app, under Settings. If nobody can sign in, do it by hand:
+
 ## Opening a backup
 
 On a machine that has the secret key:
 
 ```bash
-php artisan backup:decrypt 2026-12-24_vault-db.sql.gz.enc vault.sql.gz     # asks for the secret key
+php artisan backup:decrypt 2026-12-24_220000_vault-db.sql.gz.enc vault.sql.gz     # asks for the secret key
 gunzip -c vault.sql.gz | mysql filevault
 ```
 

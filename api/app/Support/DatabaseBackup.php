@@ -16,6 +16,17 @@ final class DatabaseBackup
     /** Structure only: these hold nothing worth restoring. */
     private const EMPTY = ['cache', 'cache_locks'];
 
+    /** A name for a readable copy, in a folder of our own, because PHP does not always have a usable one. */
+    public static function temporaryName(): string
+    {
+        $folder = storage_path('app/tmp');
+        if (! is_dir($folder)) {
+            mkdir($folder, 0700, true);
+        }
+
+        return $folder.'/'.bin2hex(random_bytes(8));
+    }
+
     public static function dump(string $path): void
     {
         @set_time_limit(0);
@@ -55,6 +66,10 @@ final class DatabaseBackup
             : DB::table('sqlite_master')->where('type', 'table')->where('name', $table)->value('sql');
         $write("DROP TABLE IF EXISTS `{$table}`;");
         $write(preg_replace('/\s*\R\s*/', ' ', $create).';');
+        // MySQL has its indexes in the table itself.
+        foreach ($mysql ? [] : DB::table('sqlite_master')->where('type', 'index')->where('tbl_name', $table)->whereNotNull('sql')->pluck('sql') as $index) {
+            $write($index.';');
+        }
         if (in_array($table, self::EMPTY, true)) {
             return;
         }

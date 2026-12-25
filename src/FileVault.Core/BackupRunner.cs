@@ -29,6 +29,9 @@ public static class BackupSchedule
     }
 }
 
+/// <summary>An encrypted database backup in the vault.</summary>
+public sealed record StoredBackup(string FileName, DateTime Written, long Size);
+
 /// <summary>On the chosen PC, whoever is signed in there, carries Laravel's encrypted nightly backup to Samba.</summary>
 public sealed class BackupRunner(
     VaultPaths paths, GuardedWriter writer, ApiClient api, TrialLogs logs, SemaphoreSlim transfer, IPowerGuard? power, TimeProvider time)
@@ -70,6 +73,41 @@ public sealed class BackupRunner(
         }
     }
 
+    /// <summary>Makes a backup at once and stores it in the vault. Returns its file name.</summary>
+    public async Task<string> BackUpNowAsync(CancellationToken cancel)
+    {
+        using var awake = power?.StayAwake();
+        await transfer.WaitAsync(cancel);
+        string name;
+        try { name = await CarryAsync(await api.CreateManualBackupAsync(cancel), cancel); }
+        finally { transfer.Release(); }
+        WakeUp(); // The date of the last good backup changed.
+        return name;
+    }
+
+    /// <summary>The backups in the vault, newest first.</summary>
+    public Task<IReadOnlyList<StoredBackup>> ListAsync() => Task.Run(() => (IReadOnlyList<StoredBackup>)(!Directory.Exists(paths.Backups) ? []
+        : new DirectoryInfo(paths.Backups).GetFiles("*_vault-db.sql.gz.enc").Select(f => new StoredBackup(f.Name, f.LastWriteTime, f.Length))
+            .OrderByDescending(f => f.Written).ToList()));
+
+    /// <summary>
+    /// Replaces the database with a backup from the vault, after storing a backup of how it is now. Nothing in
+    /// the vault is changed. Returns the file name of that last backup, for going back.
+    /// </summary>
+    public async Task<string> RestoreAsync(string fileName, string secretKey, string password, CancellationToken cancel)
+    {
+        var path = Path.Combine(paths.Backups, Path.GetFileName(fileName));
+        if (!File.Exists(path)) throw new FileNotFoundException("That backup is no longer in the vault.");
+        await api.RestoreDatabaseAsync(path, secretKey, password, checkOnly: true, cancel);
+        var before = await BackUpNowAsync(cancel);
+        using var awake = power?.StayAwake();
+        await transfer.WaitAsync(cancel);
+        try { await api.RestoreDatabaseAsync(path, secretKey, password, checkOnly: false, cancel); }
+        finally { transfer.Release(); }
+        logs.Note($"Backup: restored the database from {fileName}. How it was before is in {before}");
+        return before;
+    }
+
     private async Task CheckAsync(bool isManager, CancellationToken cancel)
     {
         var settings = await api.SettingsAsync(cancel);
@@ -87,14 +125,13 @@ public sealed class BackupRunner(
 
         using var awake = power?.StayAwake();
         await transfer.WaitAsync(cancel);
-        try { await CarryAsync(DateOnly.FromDateTime(due), cancel); }
+        try { await CarryAsync(await api.CreateBackupAsync(DateOnly.FromDateTime(due), cancel), cancel); }
         finally { transfer.Release(); }
         SetStatus($"Last good backup: {time.GetLocalNow():d MMM yyyy, HH:mm}", false);
     }
 
-    private async Task CarryAsync(DateOnly date, CancellationToken cancel)
+    private async Task<string> CarryAsync(BackupInfo backup, CancellationToken cancel)
     {
-        var backup = await api.CreateBackupAsync(date, cancel);
         if (backup.FileName != Path.GetFileName(backup.FileName)) throw new InvalidDataException("The server sent a bad file name.");
         var final = Path.Combine(paths.Backups, backup.FileName);
 
@@ -120,6 +157,7 @@ public sealed class BackupRunner(
 
         await api.ConfirmBackupAsync(backup.Id, backup.Sha256, cancel);
         logs.Note($"Backup: stored {backup.FileName}");
+        return backup.FileName;
     }
 
     private void SetStatus(string? status, bool late)
